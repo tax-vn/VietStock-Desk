@@ -1,0 +1,2005 @@
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  Brain,
+  CheckCircle2,
+  Download,
+  Edit3,
+  FileSpreadsheet,
+  Plus,
+  RefreshCw,
+  Scale,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { useWealthPrices } from '../hooks/useWealthPrices';
+import type {
+  AiReviewMode,
+  AiWealthReviewResponse,
+  AssetClass,
+  AssetPlatform,
+  AssetUnit,
+  MarketRegime,
+  WealthAsset,
+} from '../types';
+import { formatVnd } from '../utils/vnMarketMath';
+import {
+  downloadWealthExcelTemplate,
+  parseWealthExcelFile,
+  type ExcelParseResult,
+} from '../utils/wealthExcel';
+
+function formatPct(val: number): string {
+  const sign = val > 0 ? '+' : '';
+  return `${sign}${val.toFixed(2)}%`;
+}
+
+function formatVndCompact(val: number): string {
+  const abs = Math.abs(val);
+  const sign = val < 0 ? '-' : '';
+  if (abs >= 1_000_000_000) {
+    return `${sign}${(abs / 1_000_000_000).toLocaleString('vi-VN', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })} tỷ`;
+  }
+  if (abs >= 1_000_000) {
+    return `${sign}${(abs / 1_000_000).toLocaleString('vi-VN', {
+      minimumFractionDigits: 1,
+      maximumFractionDigits: 1,
+    })} tr`;
+  }
+  return formatVnd(val);
+}
+
+interface WealthAssetsViewProps {
+  isAuthenticated: boolean;
+  loadingCloud: boolean;
+  regime: MarketRegime;
+  latestVnIndex: number | null;
+  marketStockPrices: Record<string, number>;
+  assets: WealthAsset[];
+  onSeedDemoToCloud: () => Promise<void>;
+  onAddAsset: (asset: Omit<WealthAsset, 'id' | 'ownerId'>) => Promise<void>;
+  onUpdateAsset: (
+    id: string,
+    patch: Partial<Omit<WealthAsset, 'id' | 'ownerId'>>
+  ) => Promise<void>;
+  onDeleteAsset: (id: string) => Promise<void>;
+  onImportAssets: (
+    rows: Omit<WealthAsset, 'id' | 'ownerId'>[],
+    options?: { mergeExisting?: boolean }
+  ) => Promise<{ added: number; updated: number }>;
+}
+
+const ASSET_CLASS_LABELS: Record<AssetClass, string> = {
+  STOCK: 'Cổ phiếu',
+  FUND: 'Chứng chỉ quỹ / ETF',
+  GOLD: 'Vàng vật chất',
+  CASH: 'Tiền mặt / Tiết kiệm',
+};
+
+const PLATFORM_LABELS: Record<AssetPlatform, string> = {
+  VPS: 'VPS',
+  SSI: 'SSI',
+  ZALOPAY: 'ZaloPay',
+  TCBS: 'TCBS',
+  PHYSICAL_GOLD: 'Vàng vật chất',
+  OTHER: 'Nơi khác',
+};
+
+const UNIT_LABELS: Record<AssetUnit, string> = {
+  CP: 'CP',
+  CCQ: 'CCQ',
+  CHI: 'Chỉ',
+  LUONG: 'Lượng',
+  VND: 'VNĐ',
+};
+
+const CLASS_COLORS: Record<AssetClass, string> = {
+  STOCK: '#0f766e',
+  FUND: '#2563eb',
+  GOLD: '#d97706',
+  CASH: '#64748b',
+};
+
+const PLATFORM_COLORS: Record<AssetPlatform, string> = {
+  VPS: '#0f172a',
+  SSI: '#dc2626',
+  ZALOPAY: '#0284c7',
+  TCBS: '#059669',
+  PHYSICAL_GOLD: '#d97706',
+  OTHER: '#64748b',
+};
+
+const GOLD_PRESETS = [
+  { code: 'GOLD_SJC', name: 'Vàng miếng SJC (Vật chất)', defaultUnit: 'LUONG' as AssetUnit },
+  { code: 'GOLD_9999', name: 'Vàng nhẫn trơn 9999 (Vật chất)', defaultUnit: 'CHI' as AssetUnit },
+  { code: 'GOLD_WORLD', name: 'Vàng quy đổi XAU/USD thế giới', defaultUnit: 'LUONG' as AssetUnit },
+];
+
+const QUICK_AI_QUESTIONS = [
+  'Tỷ trọng cổ phiếu, chứng chỉ quỹ và vàng hiện tại của tôi có đang lệch rủi ro không?',
+  'Phân tán tài sản ở VPS, SSI, ZaloPay và TCBS có điểm mù thanh khoản hay chi phí nào không?',
+  'Nếu VN-Index điều chỉnh -15% và tỷ giá tăng nóng, danh mục của tôi sẽ chịu tác động ra sao?',
+];
+
+interface EnrichedAsset {
+  asset: WealthAsset;
+  currentPrice: number;
+  changePct: number | null;
+  sourceLabel: string;
+  isLivePrice: boolean;
+  costValueVnd: number;
+  marketValueVnd: number;
+  pnlVnd: number;
+  pnlPct: number;
+  weightPct: number;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export function WealthAssetsView({
+  isAuthenticated,
+  loadingCloud,
+  regime,
+  latestVnIndex,
+  marketStockPrices,
+  assets,
+  onSeedDemoToCloud,
+  onAddAsset,
+  onUpdateAsset,
+  onDeleteAsset,
+  onImportAssets,
+}: WealthAssetsViewProps) {
+  const wealthFeed = useWealthPrices(assets, marketStockPrices);
+
+  // Filters
+  const [platformFilter, setPlatformFilter] = useState<'ALL' | AssetPlatform>('ALL');
+  const [classFilter, setClassFilter] = useState<'ALL' | AssetClass>('ALL');
+  const [searchTerm, setSearchTerm] = useState('');
+
+  // Form state (Add / Edit)
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [formClass, setFormClass] = useState<AssetClass>('STOCK');
+  const [formPlatform, setFormPlatform] = useState<AssetPlatform>('VPS');
+  const [formCode, setFormCode] = useState('');
+  const [formName, setFormName] = useState('');
+  const [formUnit, setFormUnit] = useState<AssetUnit>('CP');
+  const [formQty, setFormQty] = useState('1000');
+  const [formAvgBuy, setFormAvgBuy] = useState('25000');
+  const [formBuyDate, setFormBuyDate] = useState(todayIso());
+  const [formManualPrice, setFormManualPrice] = useState('0');
+  const [formNote, setFormNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [nameManuallyEdited, setNameManuallyEdited] = useState(false);
+  const [tickerLookupLoading, setTickerLookupLoading] = useState(false);
+  const [tickerLookupHint, setTickerLookupHint] = useState<string | null>(null);
+  const [stockSuggestions, setStockSuggestions] = useState<
+    Array<{ symbol: string; name: string; exchange: string }>
+  >([]);
+
+  // Excel import state
+  const [showImportPanel, setShowImportPanel] = useState(false);
+  const [importMergeExisting, setImportMergeExisting] = useState(true);
+  const [importPreview, setImportPreview] = useState<ExcelParseResult | null>(null);
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // AI Analysis & Devil's Advocate state
+  const [aiMode, setAiMode] = useState<AiReviewMode>('CRITIQUE');
+  const [aiQuestion, setAiQuestion] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiResult, setAiResult] = useState<AiWealthReviewResponse | null>(null);
+
+  // Compute enriched rows & totals
+  const computed = useMemo(() => {
+    const rawRows = assets.map((asset) => {
+      const resolved = wealthFeed.resolveAssetLivePrice(asset);
+      const costValueVnd = asset.quantity * asset.avgBuyPrice;
+      const marketValueVnd = asset.quantity * resolved.currentPrice;
+      const pnlVnd = marketValueVnd - costValueVnd;
+      const pnlPct = costValueVnd > 0 ? (pnlVnd / costValueVnd) * 100 : 0;
+      return {
+        asset,
+        ...resolved,
+        costValueVnd,
+        marketValueVnd,
+        pnlVnd,
+        pnlPct,
+        weightPct: 0,
+      };
+    });
+
+    const totalValueVnd = rawRows.reduce((s, r) => s + r.marketValueVnd, 0);
+    const totalCostVnd = rawRows.reduce((s, r) => s + r.costValueVnd, 0);
+    const totalPnlVnd = totalValueVnd - totalCostVnd;
+    const totalPnlPct = totalCostVnd > 0 ? (totalPnlVnd / totalCostVnd) * 100 : 0;
+
+    const rows: EnrichedAsset[] = rawRows.map((r) => ({
+      ...r,
+      weightPct: totalValueVnd > 0 ? (r.marketValueVnd / totalValueVnd) * 100 : 0,
+    }));
+
+    // Allocation by asset class
+    const classOrder: AssetClass[] = ['STOCK', 'FUND', 'GOLD', 'CASH'];
+    const byAssetClass = classOrder.map((cls) => {
+      const list = rows.filter((r) => r.asset.assetClass === cls);
+      const valueVnd = list.reduce((s, r) => s + r.marketValueVnd, 0);
+      const costVnd = list.reduce((s, r) => s + r.costValueVnd, 0);
+      const pnlVnd = valueVnd - costVnd;
+      return {
+        key: cls,
+        label: ASSET_CLASS_LABELS[cls],
+        valueVnd,
+        costVnd,
+        pnlVnd,
+        pnlPct: costVnd > 0 ? (pnlVnd / costVnd) * 100 : 0,
+        pct: totalValueVnd > 0 ? Number(((valueVnd / totalValueVnd) * 100).toFixed(1)) : 0,
+        count: list.length,
+        color: CLASS_COLORS[cls],
+      };
+    });
+
+    // Allocation by platform
+    const platformOrder: AssetPlatform[] = [
+      'VPS',
+      'SSI',
+      'ZALOPAY',
+      'TCBS',
+      'PHYSICAL_GOLD',
+      'OTHER',
+    ];
+    const byPlatform = platformOrder
+      .map((pf) => {
+        const list = rows.filter((r) => r.asset.platform === pf);
+        const valueVnd = list.reduce((s, r) => s + r.marketValueVnd, 0);
+        const costVnd = list.reduce((s, r) => s + r.costValueVnd, 0);
+        const pnlVnd = valueVnd - costVnd;
+        return {
+          key: pf,
+          label: PLATFORM_LABELS[pf],
+          valueVnd,
+          costVnd,
+          pnlVnd,
+          pnlPct: costVnd > 0 ? (pnlVnd / costVnd) * 100 : 0,
+          pct: totalValueVnd > 0 ? Number(((valueVnd / totalValueVnd) * 100).toFixed(1)) : 0,
+          count: list.length,
+          color: PLATFORM_COLORS[pf],
+        };
+      })
+      .filter((p) => p.count > 0 || ['VPS', 'SSI', 'ZALOPAY', 'TCBS', 'PHYSICAL_GOLD'].includes(p.key));
+
+    // Defensive ratio: Gold + Cash + Bond funds
+    const defensiveVnd = rows.reduce((s, r) => {
+      if (r.asset.assetClass === 'GOLD' || r.asset.assetClass === 'CASH') {
+        return s + r.marketValueVnd;
+      }
+      if (r.asset.assetClass === 'FUND') {
+        const liveFund = wealthFeed.prices.funds[r.asset.code.toUpperCase()];
+        if (liveFund?.fundType === 'BOND' || r.asset.code.includes('BF') || r.asset.code === 'VFF') {
+          return s + r.marketValueVnd;
+        }
+      }
+      return s;
+    }, 0);
+    const defensivePct = totalValueVnd > 0 ? (defensiveVnd / totalValueVnd) * 100 : 0;
+
+    return {
+      rows,
+      totalValueVnd,
+      totalCostVnd,
+      totalPnlVnd,
+      totalPnlPct,
+      defensiveVnd,
+      defensivePct,
+      byAssetClass,
+      byPlatform,
+    };
+  }, [assets, wealthFeed]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return computed.rows.filter((r) => {
+      if (platformFilter !== 'ALL' && r.asset.platform !== platformFilter) return false;
+      if (classFilter !== 'ALL' && r.asset.assetClass !== classFilter) return false;
+      if (q) {
+        const hay = `${r.asset.code} ${r.asset.name} ${r.asset.note} ${PLATFORM_LABELS[r.asset.platform]}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [computed.rows, platformFilter, classFilter, searchTerm]);
+
+  const filteredTotals = useMemo(() => {
+    const val = filteredRows.reduce((s, r) => s + r.marketValueVnd, 0);
+    const cost = filteredRows.reduce((s, r) => s + r.costValueVnd, 0);
+    const pnl = val - cost;
+    return {
+      val,
+      cost,
+      pnl,
+      pnlPct: cost > 0 ? (pnl / cost) * 100 : 0,
+    };
+  }, [filteredRows]);
+
+  const resetFormForClass = (nextClass: AssetClass) => {
+    setFormClass(nextClass);
+    if (nextClass === 'STOCK') {
+      setFormUnit('CP');
+      if (formPlatform === 'PHYSICAL_GOLD' || formPlatform === 'ZALOPAY') setFormPlatform('VPS');
+      setFormCode('');
+      setFormName('');
+      setFormQty('1000');
+      setFormAvgBuy('25000');
+    } else if (nextClass === 'FUND') {
+      setFormUnit('CCQ');
+      if (formPlatform === 'PHYSICAL_GOLD') setFormPlatform('ZALOPAY');
+      setFormCode('VESAF');
+      setFormName(wealthFeed.prices.funds.VESAF?.name || 'Quỹ mở cổ phiếu VESAF');
+      setFormQty('1000');
+      setFormAvgBuy(String(Math.round(wealthFeed.prices.funds.VESAF?.nav || 30000)));
+    } else if (nextClass === 'GOLD') {
+      setFormPlatform('PHYSICAL_GOLD');
+      setFormUnit('CHI');
+      setFormCode('GOLD_9999');
+      setFormName('Vàng nhẫn trơn 9999 (Vật chất)');
+      setFormQty('5');
+      setFormAvgBuy(String(wealthFeed.prices.gold.ring9999VndPerChi || 8300000));
+    } else {
+      setFormUnit('VND');
+      setFormCode('CASH_VND');
+      setFormName('Tiền mặt dự phòng');
+      setFormQty('50000000');
+      setFormAvgBuy('1');
+    }
+    setFormManualPrice('0');
+    setNameManuallyEdited(false);
+    setTickerLookupHint(null);
+  };
+
+  useEffect(() => {
+    if (!showForm || formClass !== 'STOCK') {
+      setStockSuggestions([]);
+      setTickerLookupHint(null);
+      setTickerLookupLoading(false);
+      return;
+    }
+    const clean = formCode.toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+    if (clean.length < 2) {
+      setStockSuggestions([]);
+      setTickerLookupHint(null);
+      setTickerLookupLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setTickerLookupLoading(true);
+      try {
+        const [searchRes, quoteRes] = await Promise.all([
+          fetch(`/api/market/search?q=${encodeURIComponent(clean)}`).then((r) =>
+            r.ok ? r.json() : { items: [] }
+          ),
+          clean.length >= 3
+            ? fetch(`/api/market/quote/${encodeURIComponent(clean)}`).then((r) =>
+                r.ok ? r.json() : null
+              )
+            : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+
+        const items = Array.isArray(searchRes?.items) ? searchRes.items : [];
+        setStockSuggestions(items);
+
+        const exactMatch = items.find(
+          (it: { symbol: string; name: string; exchange: string }) => it.symbol === clean
+        );
+        const resolvedName = quoteRes?.name || exactMatch?.name;
+        const resolvedExchange = quoteRes?.exchange || exactMatch?.exchange;
+        const resolvedPrice = Number(quoteRes?.price || 0);
+
+        if (resolvedName && resolvedName !== clean) {
+          if (!nameManuallyEdited && !editingId) {
+            setFormName(resolvedName);
+          } else if (!formName.trim()) {
+            setFormName(resolvedName);
+          }
+          setTickerLookupHint(
+            resolvedPrice > 0
+              ? `${resolvedName} (${resolvedExchange || 'HOSE'}) · Giá hiện tại ${formatVnd(resolvedPrice)}`
+              : `${resolvedName} (${resolvedExchange || 'HOSE'})`
+          );
+        } else if (resolvedPrice > 0) {
+          setTickerLookupHint(`Giá khớp hiện tại: ${formatVnd(resolvedPrice)}`);
+        } else {
+          setTickerLookupHint(null);
+        }
+      } catch {
+        if (!cancelled) setTickerLookupHint(null);
+      } finally {
+        if (!cancelled) setTickerLookupLoading(false);
+      }
+    }, 320);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [showForm, formClass, formCode, editingId, nameManuallyEdited]);
+
+  const openAddForm = () => {
+    setEditingId(null);
+    setShowForm(true);
+    setFormClass('STOCK');
+    setFormPlatform('VPS');
+    setFormCode('');
+    setFormName('');
+    setFormUnit('CP');
+    setFormQty('1000');
+    setFormAvgBuy('25000');
+    setFormBuyDate(todayIso());
+    setFormManualPrice('0');
+    setFormNote('');
+    setNameManuallyEdited(false);
+    setTickerLookupHint(null);
+  };
+
+  const openEditForm = (asset: WealthAsset) => {
+    setEditingId(asset.id);
+    setShowForm(true);
+    setFormClass(asset.assetClass);
+    setFormPlatform(asset.platform);
+    setFormCode(asset.code);
+    setFormName(asset.name);
+    setFormUnit(asset.unit);
+    setFormQty(String(asset.quantity));
+    setFormAvgBuy(String(asset.avgBuyPrice));
+    setFormBuyDate(asset.buyDate);
+    setFormManualPrice(String(asset.manualPrice || 0));
+    setFormNote(asset.note);
+    setNameManuallyEdited(true);
+    setTickerLookupHint(null);
+  };
+
+  const handleFundPick = (code: string) => {
+    const clean = code.toUpperCase().trim();
+    setFormCode(clean);
+    const matched = wealthFeed.prices.funds[clean];
+    if (matched) {
+      setFormName(matched.name);
+      setFormUnit('CCQ');
+      if (!editingId) setFormAvgBuy(String(Math.round(matched.nav)));
+    } else if (['E1VFVN30', 'FUEVFVND', 'FUESSVFL', 'FUEKIV30'].includes(clean)) {
+      setFormName(`Chứng chỉ quỹ ETF ${clean}`);
+      setFormUnit('CP');
+      const liveEtf = wealthFeed.prices.stocks[clean];
+      if (liveEtf && !editingId) setFormAvgBuy(String(liveEtf.price));
+    }
+  };
+
+  const handleGoldPresetPick = (code: string) => {
+    const preset = GOLD_PRESETS.find((p) => p.code === code);
+    if (!preset) return;
+    setFormCode(preset.code);
+    setFormName(preset.name);
+    setFormUnit(preset.defaultUnit);
+    if (!editingId) {
+      const refPrice =
+        preset.code === 'GOLD_SJC'
+          ? preset.defaultUnit === 'LUONG'
+            ? wealthFeed.prices.gold.sjcVndPerLuong
+            : wealthFeed.prices.gold.sjcVndPerChi
+          : preset.code === 'GOLD_WORLD'
+            ? preset.defaultUnit === 'LUONG'
+              ? wealthFeed.prices.gold.worldVndPerLuong
+              : wealthFeed.prices.gold.worldVndPerChi
+            : preset.defaultUnit === 'LUONG'
+              ? wealthFeed.prices.gold.ring9999VndPerLuong
+              : wealthFeed.prices.gold.ring9999VndPerChi;
+      setFormAvgBuy(String(refPrice));
+    }
+  };
+
+  const handleSubmitForm = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleanCode = formCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '').trim();
+    const qty = Number(formQty);
+    const avgBuy = formClass === 'CASH' ? 1 : Number(formAvgBuy);
+    const manualPrice = Number(formManualPrice) || 0;
+    if (cleanCode.length < 2 || !Number.isFinite(qty) || qty <= 0 || !Number.isFinite(avgBuy) || avgBuy <= 0) {
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const payload: Omit<WealthAsset, 'id' | 'ownerId'> = {
+        assetClass: formClass,
+        platform: formPlatform,
+        code: cleanCode,
+        name: formName.trim() || cleanCode,
+        unit: formUnit,
+        quantity: qty,
+        avgBuyPrice: avgBuy,
+        buyDate: formBuyDate || todayIso(),
+        manualPrice: manualPrice > 0 ? manualPrice : 0,
+        note: formNote.trim(),
+      };
+      if (editingId) {
+        await onUpdateAsset(editingId, payload);
+      } else {
+        await onAddAsset(payload);
+      }
+      setShowForm(false);
+      setEditingId(null);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const header = [
+      'Ma',
+      'Ten_Tai_San',
+      'Loai',
+      'San_Luu_Giu',
+      'So_Luong',
+      'Don_Vi',
+      'Gia_Von_VND',
+      'Gia_Hien_Tai_VND',
+      'Gia_Tri_VND',
+      'Lai_Lo_VND',
+      'Lai_Lo_Pct',
+      'Ngay_Mua',
+      'Ghi_Chu',
+    ];
+    const lines = [
+      header.join(','),
+      ...computed.rows.map((r) =>
+        [
+          r.asset.code,
+          `"${r.asset.name.replace(/"/g, '""')}"`,
+          ASSET_CLASS_LABELS[r.asset.assetClass],
+          PLATFORM_LABELS[r.asset.platform],
+          r.asset.quantity,
+          UNIT_LABELS[r.asset.unit],
+          Math.round(r.asset.avgBuyPrice),
+          Math.round(r.currentPrice),
+          Math.round(r.marketValueVnd),
+          Math.round(r.pnlVnd),
+          r.pnlPct.toFixed(2),
+          r.asset.buyDate,
+          `"${r.asset.note.replace(/"/g, '""')}"`,
+        ].join(',')
+      ),
+    ];
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `vietstock-tong-tai-san-${todayIso()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExcelFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImportError(null);
+    setImportPreview(null);
+    try {
+      const parsed = await parseWealthExcelFile(file);
+      // Auto-resolve missing Vietnamese names for stocks/funds left blank in Excel
+      const enrichedRows = await Promise.all(
+        parsed.validRows.map(async (row) => {
+          if (row.name && row.name !== row.code) return row;
+          if (row.assetClass === 'FUND') {
+            const matchedFund = wealthFeed.prices.funds[row.code.toUpperCase()];
+            if (matchedFund?.name) return { ...row, name: matchedFund.name };
+          }
+          if (row.assetClass === 'STOCK') {
+            try {
+              const r = await fetch(`/api/market/quote/${encodeURIComponent(row.code)}`);
+              if (r.ok) {
+                const q = await r.json();
+                if (q?.name && q.name !== row.code) {
+                  return { ...row, name: String(q.name) };
+                }
+              }
+            } catch {
+              // keep ticker fallback
+            }
+          }
+          return row;
+        })
+      );
+      setImportPreview({ ...parsed, validRows: enrichedRows });
+    } catch (err) {
+      setImportError(
+        err instanceof Error ? err.message : 'Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng.'
+      );
+    } finally {
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmExcelImport = async () => {
+    if (!importPreview || importPreview.validRows.length === 0) return;
+    setImporting(true);
+    try {
+      await onImportAssets(importPreview.validRows, { mergeExisting: importMergeExisting });
+      setImportPreview(null);
+      setImportError(null);
+      setShowImportPanel(false);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleRunAiReview = async (overrideMode?: AiReviewMode, overrideQuestion?: string) => {
+    if (computed.rows.length === 0) return;
+    const modeToUse = overrideMode ?? aiMode;
+    const questionToUse = overrideQuestion !== undefined ? overrideQuestion : aiQuestion;
+    if (overrideMode) setAiMode(overrideMode);
+    if (overrideQuestion !== undefined) setAiQuestion(overrideQuestion);
+
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const res = await fetch('/api/ai/wealth-review', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: modeToUse,
+          userQuestion: questionToUse,
+          marketContext: {
+            regime,
+            vnIndex: latestVnIndex,
+            usdVnd: wealthFeed.prices.gold.usdVnd,
+            goldUsdPerOz: wealthFeed.prices.gold.spotUsdPerOz,
+          },
+          summary: {
+            totalValueVnd: Math.round(computed.totalValueVnd),
+            totalCostVnd: Math.round(computed.totalCostVnd),
+            totalPnlVnd: Math.round(computed.totalPnlVnd),
+            totalPnlPct: Number(computed.totalPnlPct.toFixed(2)),
+            defensivePct: Number(computed.defensivePct.toFixed(1)),
+            byAssetClass: computed.byAssetClass.map((c) => ({
+              label: c.label,
+              valueVnd: Math.round(c.valueVnd),
+              pct: c.pct,
+            })),
+            byPlatform: computed.byPlatform
+              .filter((p) => p.valueVnd > 0)
+              .map((p) => ({
+                label: p.label,
+                valueVnd: Math.round(p.valueVnd),
+                pct: p.pct,
+              })),
+          },
+          assets: computed.rows.map((r) => ({
+            code: r.asset.code,
+            name: r.asset.name,
+            assetClass: ASSET_CLASS_LABELS[r.asset.assetClass],
+            platform: PLATFORM_LABELS[r.asset.platform],
+            quantity: r.asset.quantity,
+            unit: UNIT_LABELS[r.asset.unit],
+            avgBuyPrice: r.asset.avgBuyPrice,
+            currentPrice: r.currentPrice,
+            marketValueVnd: r.marketValueVnd,
+            pnlVnd: r.pnlVnd,
+            pnlPct: r.pnlPct,
+            weightPct: r.weightPct,
+            buyDate: r.asset.buyDate,
+          })),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAiError(data?.error || 'Không thể chạy phân tích AI lúc này.');
+        return;
+      }
+      setAiResult(data as AiWealthReviewResponse);
+    } catch {
+      setAiError('Mất kết nối tới máy chủ phân tích AI. Vui lòng thử lại.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const riskLabelMap: Record<AiWealthReviewResponse['riskLevel'], { text: string; cls: string }> = {
+    THAP: { text: 'Rủi ro Thấp', cls: 'text-emerald-700 dark:text-emerald-400' },
+    TRUNG_BINH: { text: 'Rủi ro Trung bình', cls: 'text-amber-700 dark:text-amber-400' },
+    CAO: { text: 'Rủi ro Cao', cls: 'text-rose-700 dark:text-rose-400' },
+    RAT_CAO: { text: 'Rủi ro Rất cao', cls: 'text-rose-700 dark:text-rose-400 font-bold' },
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Page Header & Actions */}
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Quản lý Tổng Tài sản &amp; Phản biện AI
+          </h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            Hợp nhất cổ phiếu, chứng chỉ quỹ mở/ETF tại VPS, SSI, ZaloPay, TCBS và vàng vật chất; tự động cập nhật giá trực tuyến và tính lãi/lỗ ròng.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void wealthFeed.refreshPrices(true)}
+            disabled={wealthFeed.isFetching}
+            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${wealthFeed.isFetching ? 'animate-spin' : ''}`} />
+            Cập nhật giá ({wealthFeed.fetchedAtLabel})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowImportPanel((v) => !v);
+              setShowForm(false);
+            }}
+            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
+          >
+            <Upload className="w-3.5 h-3.5" />
+            Import Excel
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Xuất CSV
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowImportPanel(false);
+              openAddForm();
+            }}
+            className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 inline-flex items-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm tài sản
+          </button>
+        </div>
+      </div>
+
+      {/* Excel Import Panel */}
+      {showImportPanel && (
+        <div className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  Import Danh mục Tài sản từ Excel (.xlsx, .xls, .csv)
+                </h3>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Hỗ trợ tự nhận diện cột tiếng Việt/Anh (Mã, Tên, Loại, Sàn VPS/SSI/ZaloPay/TCBS/Vàng, Số lượng, Đơn vị, Giá vốn, Ngày mua). Tối đa 100 dòng/lần.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={downloadWealthExcelTemplate}
+                className="px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Tải file mẫu (.xlsx)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowImportPanel(false);
+                  setImportPreview(null);
+                  setImportError(null);
+                }}
+                className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                aria-label="Đóng bảng Import Excel"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={(e) => void handleExcelFileChange(e)}
+                className="hidden"
+                id="wealth-excel-upload"
+              />
+              <label
+                htmlFor="wealth-excel-upload"
+                className="cursor-pointer px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 inline-flex items-center gap-2"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                Chọn file Excel từ máy
+              </label>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {importPreview
+                  ? `Đã đọc: ${importPreview.fileName} (${importPreview.validRows.length} dòng hợp lệ / ${importPreview.totalRows} dòng)`
+                  : 'Hoặc tải file mẫu .xlsx rồi điền danh mục của bạn và tải lên.'}
+              </span>
+            </div>
+
+            <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={importMergeExisting}
+                onChange={(e) => setImportMergeExisting(e.target.checked)}
+                className="rounded border-slate-300 dark:border-slate-700"
+              />
+              <span>Cập nhật nếu trùng Mã + Sàn (bỏ chọn để thêm mới tất cả)</span>
+            </label>
+          </div>
+
+          {importError && (
+            <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 p-3 flex items-start gap-2 text-xs text-rose-800 dark:text-rose-300">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{importError}</span>
+            </div>
+          )}
+
+          {importPreview && importPreview.issues.length > 0 && (
+            <div className="rounded-lg border border-amber-200 dark:border-amber-900 bg-amber-50/60 dark:bg-amber-950/20 p-3 space-y-1 text-xs text-amber-800 dark:text-amber-300">
+              <p className="font-semibold">
+                Có {importPreview.issues.length} dòng không hợp lệ sẽ được bỏ qua:
+              </p>
+              <ul className="list-disc pl-4 space-y-0.5 max-h-24 overflow-y-auto">
+                {importPreview.issues.map((iss, i) => (
+                  <li key={i}>
+                    Dòng {iss.rowNumber}: {iss.message}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {importPreview && importPreview.validRows.length > 0 && (
+            <div className="space-y-3">
+              <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 max-h-64 overflow-y-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500">
+                    <tr>
+                      <th className="py-2 px-3">Mã</th>
+                      <th className="py-2 px-3">Tên tài sản</th>
+                      <th className="py-2 px-3">Loại</th>
+                      <th className="py-2 px-3">Sàn</th>
+                      <th className="py-2 px-3 text-right">Số lượng</th>
+                      <th className="py-2 px-3 text-right">Giá vốn TB</th>
+                      <th className="py-2 px-3">Ngày mua</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {importPreview.validRows.map((row, idx) => (
+                      <tr key={`${row.code}-${row.platform}-${idx}`}>
+                        <td className="py-2 px-3 font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {row.code}
+                        </td>
+                        <td className="py-2 px-3 text-slate-700 dark:text-slate-300 max-w-[200px] truncate">
+                          {row.name}
+                        </td>
+                        <td className="py-2 px-3 text-slate-600 dark:text-slate-400">
+                          {ASSET_CLASS_LABELS[row.assetClass]}
+                        </td>
+                        <td className="py-2 px-3 text-slate-700 dark:text-slate-300">
+                          {PLATFORM_LABELS[row.platform]}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {row.quantity.toLocaleString('vi-VN')} {UNIT_LABELS[row.unit]}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                          {formatVnd(row.avgBuyPrice)}
+                        </td>
+                        <td className="py-2 px-3 font-mono text-slate-500">{row.buyDate}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportPreview(null);
+                    setImportError(null);
+                  }}
+                  className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  Chọn file khác
+                </button>
+                <button
+                  type="button"
+                  disabled={importing}
+                  onClick={() => void handleConfirmExcelImport()}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60"
+                >
+                  {importing
+                    ? 'Đang nhập dữ liệu...'
+                    : `Xác nhận Import (${importPreview.validRows.length} tài sản)`}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Cloud Empty Prompt for newly signed-in user */}
+      {isAuthenticated && !loadingCloud && assets.length === 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Tài khoản đám mây của bạn chưa có bản ghi Tổng tài sản nào
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Bạn có thể bấm &ldquo;Thêm tài sản&rdquo; để tự nhập danh mục thật, hoặc nạp nhanh bộ dữ liệu mẫu (VPS, SSI, ZaloPay, TCBS, Vàng vật chất) để trải nghiệm.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void onSeedDemoToCloud()}
+            className="px-4 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 whitespace-nowrap shrink-0"
+          >
+            Nạp danh mục mẫu lên đám mây
+          </button>
+        </div>
+      )}
+
+      {/* Live Reference Ticker Bar (Gold & Mutual Funds Feed) */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs">
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Vàng SJC (tham chiếu):</span>
+            <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+              {formatVnd(wealthFeed.prices.gold.sjcVndPerLuong)}/lượng
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Vàng nhẫn 9999:</span>
+            <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+              {formatVnd(wealthFeed.prices.gold.ring9999VndPerChi)}/chỉ
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 mr-1.5">XAU/USD:</span>
+            <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
+              ${wealthFeed.prices.gold.spotUsdPerOz.toLocaleString('en-US')}/oz
+            </span>
+            <span
+              className={`ml-1 font-mono tabular-nums ${
+                wealthFeed.prices.gold.changePct >= 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              ({formatPct(wealthFeed.prices.gold.changePct)})
+            </span>
+          </div>
+          <div>
+            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Chứng chỉ quỹ Fmarket:</span>
+            <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
+              {wealthFeed.prices.fundList.length} quỹ trực tuyến
+            </span>
+          </div>
+        </div>
+        {wealthFeed.error && (
+          <span className="text-amber-600 dark:text-amber-400 text-[11px]">{wealthFeed.error}</span>
+        )}
+      </div>
+
+      {/* Top 4 KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Tổng Giá trị Tài sản Hiện tại
+          </p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
+            {formatVndCompact(computed.totalValueVnd)}
+          </p>
+          <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-1">
+            {formatVnd(computed.totalValueVnd)} · {computed.rows.length} khoản mục
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Tổng Vốn Gốc Đã Đầu tư
+          </p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
+            {formatVndCompact(computed.totalCostVnd)}
+          </p>
+          <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-1">
+            {formatVnd(computed.totalCostVnd)}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Tổng Lãi / Lỗ Ròng Tạm tính
+          </p>
+          <p
+            className={`text-2xl font-bold font-mono tabular-nums mt-1.5 ${
+              computed.totalPnlVnd >= 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {computed.totalPnlVnd >= 0 ? '+' : ''}
+            {formatVndCompact(computed.totalPnlVnd)}
+          </p>
+          <p
+            className={`text-[11px] font-mono tabular-nums mt-1 ${
+              computed.totalPnlPct >= 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {formatPct(computed.totalPnlPct)} trên tổng vốn gốc
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Tài sản Phòng thủ (Vàng + Quỹ TP + Tiền)
+          </p>
+          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
+            {computed.defensivePct.toFixed(1)}%
+          </p>
+          <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-1">
+            {formatVndCompact(computed.defensiveVnd)} · Cổ phiếu &amp; Quỹ CP:{' '}
+            {(100 - computed.defensivePct).toFixed(1)}%
+          </p>
+        </div>
+      </div>
+
+      {/* Allocation Breakdown: Asset Class vs Platform */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        {/* By Asset Class */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Cơ cấu theo Loại Tài sản
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Tỷ trọng % và hiệu suất lãi/lỗ từng lớp tài sản
+              </p>
+            </div>
+          </div>
+
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={computed.byAssetClass.filter((d) => d.valueVnd > 0)}
+                layout="vertical"
+                margin={{ top: 4, right: 20, left: 10, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                <XAxis
+                  type="number"
+                  domain={[0, 100]}
+                  tickFormatter={(v) => `${v}%`}
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={120}
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                />
+                <Tooltip
+                  formatter={(value) => [`${Number(value ?? 0).toFixed(1)}%`, 'Tỷ trọng']}
+                  contentStyle={{
+                    fontSize: '12px',
+                    borderRadius: '8px',
+                    borderColor: '#cbd5e1',
+                  }}
+                />
+                <Bar dataKey="pct" radius={[0, 4, 4, 0]} barSize={20}>
+                  {computed.byAssetClass
+                    .filter((d) => d.valueVnd > 0)
+                    .map((entry) => (
+                      <Cell key={entry.key} fill={entry.color} />
+                    ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {computed.byAssetClass.map((item) => (
+              <div key={item.key} className="py-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                    {item.label}
+                  </span>
+                  <span className="text-slate-400 font-mono tabular-nums">({item.count})</span>
+                </div>
+                <div className="flex items-center gap-4 font-mono tabular-nums shrink-0">
+                  <span className="text-slate-900 dark:text-slate-100 font-medium">
+                    {formatVndCompact(item.valueVnd)}
+                  </span>
+                  <span className="w-12 text-right text-slate-500 dark:text-slate-400">
+                    {item.pct.toFixed(1)}%
+                  </span>
+                  <span
+                    className={`w-16 text-right ${
+                      item.pnlPct >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {item.costVnd > 0 ? formatPct(item.pnlPct) : '—'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* By Platform */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Phân bổ theo Sàn &amp; Nơi Lưu giữ
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Theo dõi tập trung tài sản tại VPS, SSI, ZaloPay, TCBS và Vàng vật chất
+            </p>
+          </div>
+
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart
+                data={computed.byPlatform.filter((d) => d.valueVnd > 0)}
+                layout="vertical"
+                margin={{ top: 4, right: 20, left: 10, bottom: 4 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" horizontal={false} />
+                <XAxis
+                  type="number"
+                  domain={[0, 100]}
+                  tickFormatter={(v) => `${v}%`}
+                  tick={{ fontSize: 11, fill: '#64748b' }}
+                />
+                <YAxis
+                  type="category"
+                  dataKey="label"
+                  width={100}
+                  tick={{ fontSize: 11, fill: '#475569' }}
+                />
+                <Tooltip
+                  formatter={(value) => [`${Number(value ?? 0).toFixed(1)}%`, 'Tỷ trọng']}
+                  contentStyle={{
+                    fontSize: '12px',
+                    borderRadius: '8px',
+                    borderColor: '#cbd5e1',
+                  }}
+                />
+                <Bar dataKey="pct" radius={[0, 4, 4, 0]} barSize={20}>
+                  {computed.byPlatform
+                    .filter((d) => d.valueVnd > 0)
+                    .map((entry) => (
+                      <Cell key={entry.key} fill={entry.color} />
+                    ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+            {computed.byPlatform.map((item) => (
+              <div key={item.key} className="py-2 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-sm shrink-0"
+                    style={{ backgroundColor: item.color }}
+                  />
+                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                    {item.label}
+                  </span>
+                  <span className="text-slate-400 font-mono tabular-nums">({item.count})</span>
+                </div>
+                <div className="flex items-center gap-4 font-mono tabular-nums shrink-0">
+                  <span className="text-slate-900 dark:text-slate-100 font-medium">
+                    {formatVndCompact(item.valueVnd)}
+                  </span>
+                  <span className="w-12 text-right text-slate-500 dark:text-slate-400">
+                    {item.pct.toFixed(1)}%
+                  </span>
+                  <span
+                    className={`w-16 text-right ${
+                      item.pnlVnd >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {item.costVnd > 0
+                      ? `${item.pnlVnd >= 0 ? '+' : ''}${formatVndCompact(item.pnlVnd)}`
+                      : '—'}
+                  </span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Add / Edit Asset Form */}
+      {showForm && (
+        <form
+          onSubmit={handleSubmitForm}
+          className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4"
+        >
+          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                {editingId ? 'Chỉnh sửa khoản mục tài sản' : 'Thêm tài sản mới vào Tổng danh mục'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Để trống hoặc nhập 0 ở ô Giá thị trường tự nhập để hệ thống tự động lấy giá trực tuyến.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+              className="p-1.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              aria-label="Đóng biểu mẫu"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <label className="space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">Loại tài sản</span>
+              <select
+                value={formClass}
+                onChange={(e) => resetFormForClass(e.target.value as AssetClass)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              >
+                <option value="STOCK">Cổ phiếu (HOSE / HNX / UPCoM)</option>
+                <option value="FUND">Chứng chỉ quỹ mở / ETF</option>
+                <option value="GOLD">Vàng vật chất (SJC / Nhẫn 9999)</option>
+                <option value="CASH">Tiền mặt / Tiết kiệm</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">Sàn / Nơi lưu giữ</span>
+              <select
+                value={formPlatform}
+                onChange={(e) => setFormPlatform(e.target.value as AssetPlatform)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              >
+                <option value="VPS">VPS</option>
+                <option value="SSI">SSI</option>
+                <option value="ZALOPAY">ZaloPay</option>
+                <option value="TCBS">TCBS</option>
+                <option value="PHYSICAL_GOLD">Vàng vật chất (Tự lưu giữ)</option>
+                <option value="OTHER">Ngân hàng / Nơi khác</option>
+              </select>
+            </label>
+
+            {formClass === 'FUND' ? (
+              <label className="space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  Mã Chứng chỉ quỹ / ETF
+                </span>
+                <input
+                  type="text"
+                  list="vn-fmarket-funds"
+                  value={formCode}
+                  onChange={(e) => handleFundPick(e.target.value)}
+                  placeholder="VD: VESAF, DCDS, VFF, E1VFVN30"
+                  required
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono uppercase"
+                />
+                <datalist id="vn-fmarket-funds">
+                  {wealthFeed.prices.fundList.map((f) => (
+                    <option key={f.code} value={f.code}>
+                      {f.code} — {f.name} (NAV {formatVnd(f.nav)})
+                    </option>
+                  ))}
+                  <option value="E1VFVN30">E1VFVN30 — ETF DCVFMVN30</option>
+                  <option value="FUEVFVND">FUEVFVND — ETF VNDiamond</option>
+                  <option value="FUESSVFL">FUESSVFL — ETF VNFIN Lead</option>
+                </datalist>
+              </label>
+            ) : formClass === 'GOLD' ? (
+              <label className="space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Loại Vàng vật chất</span>
+                <select
+                  value={formCode}
+                  onChange={(e) => handleGoldPresetPick(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+                >
+                  {GOLD_PRESETS.map((p) => (
+                    <option key={p.code} value={p.code}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="space-y-1">
+                <span className="font-medium text-slate-700 dark:text-slate-300">
+                  {formClass === 'STOCK' ? 'Mã Cổ phiếu' : 'Mã khoản mục'}
+                </span>
+                <input
+                  type="text"
+                  list={formClass === 'STOCK' ? 'vn-stock-suggestions' : undefined}
+                  value={formCode}
+                  onChange={(e) => {
+                    const nextCode = e.target.value.toUpperCase();
+                    setFormCode(nextCode);
+                    setNameManuallyEdited(false);
+                    const matched = stockSuggestions.find((s) => s.symbol === nextCode.trim());
+                    if (matched) setFormName(matched.name);
+                  }}
+                  placeholder={formClass === 'STOCK' ? 'VD: BID, FPT, MBB, VCB' : 'CASH_VND'}
+                  required
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono uppercase"
+                />
+                {formClass === 'STOCK' && (
+                  <datalist id="vn-stock-suggestions">
+                    {stockSuggestions.map((s) => (
+                      <option key={s.symbol} value={s.symbol}>
+                        {s.symbol} — {s.name} ({s.exchange})
+                      </option>
+                    ))}
+                  </datalist>
+                )}
+              </label>
+            )}
+
+            <label className="space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Tên hiển thị</span>
+                {tickerLookupLoading && (
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400">
+                    Đang tự động tra tên...
+                  </span>
+                )}
+              </div>
+              <input
+                type="text"
+                value={formName}
+                onChange={(e) => {
+                  setFormName(e.target.value);
+                  setNameManuallyEdited(e.target.value.trim().length > 0);
+                }}
+                placeholder={
+                  formClass === 'STOCK'
+                    ? 'Tự động điền khi nhập mã CP (VD: BID → Ngân hàng BIDV)'
+                    : 'VD: Quỹ VESAF / Nhẫn 9999'
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              />
+              {tickerLookupHint && (
+                <p className="text-[11px] text-emerald-700 dark:text-emerald-400 truncate">
+                  {tickerLookupHint}
+                </p>
+              )}
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                Số lượng ({UNIT_LABELS[formUnit]})
+              </span>
+              <input
+                type="number"
+                step="any"
+                min="0.0001"
+                value={formQty}
+                onChange={(e) => setFormQty(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono tabular-nums"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">Đơn vị tính</span>
+              <select
+                value={formUnit}
+                onChange={(e) => setFormUnit(e.target.value as AssetUnit)}
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              >
+                <option value="CP">Cổ phiếu / ETF (CP)</option>
+                <option value="CCQ">Chứng chỉ quỹ (CCQ)</option>
+                <option value="CHI">Chỉ vàng (3,75g)</option>
+                <option value="LUONG">Lượng / Cây vàng (10 chỉ)</option>
+                <option value="VND">Đồng Việt Nam (VNĐ)</option>
+              </select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                Giá mua trung bình (VNĐ/{UNIT_LABELS[formUnit]})
+              </span>
+              <input
+                type="number"
+                step="any"
+                min="1"
+                value={formClass === 'CASH' ? '1' : formAvgBuy}
+                onChange={(e) => setFormAvgBuy(e.target.value)}
+                disabled={formClass === 'CASH'}
+                required
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono tabular-nums disabled:opacity-60"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                Giá hiện tại tự nhập (0 = Tự động)
+              </span>
+              <input
+                type="number"
+                step="any"
+                min="0"
+                value={formManualPrice}
+                onChange={(e) => setFormManualPrice(e.target.value)}
+                placeholder="0 để lấy giá trực tuyến"
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono tabular-nums"
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="font-medium text-slate-700 dark:text-slate-300">Ngày mua</span>
+              <input
+                type="date"
+                value={formBuyDate}
+                onChange={(e) => setFormBuyDate(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-mono"
+              />
+            </label>
+
+            <label className="space-y-1 sm:col-span-2 lg:col-span-3">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
+                Ghi chú mục tiêu / lý do nắm giữ
+              </span>
+              <input
+                type="text"
+                value={formNote}
+                onChange={(e) => setFormNote(e.target.value)}
+                placeholder="VD: Mua tích sản hàng tháng trên ZaloPay, mục tiêu nắm giữ >2 năm..."
+                className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+              />
+            </label>
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setShowForm(false);
+                setEditingId(null);
+              }}
+              className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={submitting}
+              className="px-4 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 disabled:opacity-60"
+            >
+              {submitting
+                ? 'Đang lưu...'
+                : editingId
+                  ? 'Lưu thay đổi'
+                  : 'Thêm vào Tổng Tài sản'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Filterable Asset Ledger Table */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {(
+              [
+                ['ALL', 'Tất cả sàn'],
+                ['VPS', 'VPS'],
+                ['SSI', 'SSI'],
+                ['ZALOPAY', 'ZaloPay'],
+                ['TCBS', 'TCBS'],
+                ['PHYSICAL_GOLD', 'Vàng vật chất'],
+              ] as const
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setPlatformFilter(val)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  platformFilter === val
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                    : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={classFilter}
+              onChange={(e) => setClassFilter(e.target.value as 'ALL' | AssetClass)}
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
+              aria-label="Lọc theo loại tài sản"
+            >
+              <option value="ALL">Mọi loại tài sản</option>
+              <option value="STOCK">Cổ phiếu</option>
+              <option value="FUND">Chứng chỉ quỹ / ETF</option>
+              <option value="GOLD">Vàng vật chất</option>
+              <option value="CASH">Tiền mặt</option>
+            </select>
+
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Tìm mã, tên quỹ, ghi chú..."
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 w-48"
+            />
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
+                <th className="py-2.5 px-4">Tài sản</th>
+                <th className="py-2.5 px-3">Sàn / Lưu giữ</th>
+                <th className="py-2.5 px-3 text-right">Khối lượng</th>
+                <th className="py-2.5 px-3 text-right">Giá vốn TB</th>
+                <th className="py-2.5 px-3 text-right">Giá hiện tại</th>
+                <th className="py-2.5 px-3 text-right">Giá trị hiện tại</th>
+                <th className="py-2.5 px-3 text-right">Lãi / Lỗ (VNĐ)</th>
+                <th className="py-2.5 px-3 text-right">Tỷ trọng</th>
+                <th className="py-2.5 px-4 text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {filteredRows.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="py-10 text-center text-slate-500 dark:text-slate-400">
+                    Không có khoản mục tài sản nào khớp bộ lọc hiện tại.
+                  </td>
+                </tr>
+              ) : (
+                filteredRows.map((row) => (
+                  <tr
+                    key={row.asset.id}
+                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                  >
+                    <td className="py-3 px-4">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {row.asset.code}
+                        </span>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {ASSET_CLASS_LABELS[row.asset.assetClass]}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 max-w-[240px] truncate">
+                        {row.asset.name}
+                      </p>
+                      {row.asset.note && (
+                        <p className="text-[11px] text-slate-400 dark:text-slate-500 max-w-[240px] truncate">
+                          {row.asset.note}
+                        </p>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <span className="font-medium text-slate-800 dark:text-slate-200">
+                        {PLATFORM_LABELS[row.asset.platform]}
+                      </span>
+                      <p className="text-[11px] text-slate-400 font-mono">{row.asset.buyDate}</p>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
+                      {row.asset.quantity.toLocaleString('vi-VN')}{' '}
+                      <span className="text-slate-400">{UNIT_LABELS[row.asset.unit]}</span>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                      {row.asset.assetClass === 'CASH'
+                        ? '1 đ'
+                        : formatVnd(row.asset.avgBuyPrice)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">
+                        {row.asset.assetClass === 'CASH'
+                          ? '1 đ'
+                          : formatVnd(row.currentPrice)}
+                      </div>
+                      <div className="text-[10px] text-slate-400 truncate max-w-[140px] ml-auto">
+                        {row.changePct !== null && row.asset.assetClass !== 'CASH' && (
+                          <span
+                            className={`mr-1 ${
+                              row.changePct >= 0
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
+                          >
+                            {formatPct(row.changePct)}
+                          </span>
+                        )}
+                        <span>{row.sourceLabel}</span>
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100">
+                      {formatVnd(row.marketValueVnd)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                      <div
+                        className={`font-semibold ${
+                          row.pnlVnd >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {row.pnlVnd >= 0 ? '+' : ''}
+                        {formatVnd(row.pnlVnd)}
+                      </div>
+                      <div
+                        className={`text-[11px] ${
+                          row.pnlPct >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {formatPct(row.pnlPct)}
+                      </div>
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                      {row.weightPct.toFixed(1)}%
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditForm(row.asset)}
+                          className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                          title="Chỉnh sửa"
+                          aria-label={`Chỉnh sửa ${row.asset.code}`}
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteAsset(row.asset.id)}
+                          className="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600"
+                          title="Xóa"
+                          aria-label={`Xóa ${row.asset.code}`}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {filteredRows.length > 0 && (
+              <tfoot>
+                <tr className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 font-mono tabular-nums font-semibold text-xs">
+                  <td colSpan={5} className="py-3 px-4 text-slate-700 dark:text-slate-300 font-sans">
+                    Tổng nhóm đang lọc ({filteredRows.length} tài sản) · Vốn gốc:{' '}
+                    <span className="font-mono">{formatVnd(filteredTotals.cost)}</span>
+                  </td>
+                  <td className="py-3 px-3 text-right text-slate-900 dark:text-slate-100">
+                    {formatVnd(filteredTotals.val)}
+                  </td>
+                  <td
+                    className={`py-3 px-3 text-right ${
+                      filteredTotals.pnl >= 0
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
+                    {filteredTotals.pnl >= 0 ? '+' : ''}
+                    {formatVnd(filteredTotals.pnl)} ({formatPct(filteredTotals.pnlPct)})
+                  </td>
+                  <td colSpan={2} className="py-3 px-4 text-right text-slate-500">
+                    {computed.totalValueVnd > 0
+                      ? `${((filteredTotals.val / computed.totalValueVnd) * 100).toFixed(1)}%`
+                      : '—'}
+                  </td>
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+
+        <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
+          {wealthFeed.prices.gold.pricingNote}
+        </div>
+      </div>
+
+      {/* AI Portfolio Analysis & Devil's Advocate Critique Section */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
+        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Brain className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                AI Phân tích &amp; Phản biện Tổng Tài sản (Devil&apos;s Advocate)
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Kết nối AI phân tích trực tiếp số liệu danh mục thực tế của bạn theo cơ cấu loại tài sản, rủi ro nền tảng (VPS / SSI / ZaloPay / TCBS / Vàng vật chất) và phản biện các điểm mù kỷ luật vốn.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {(
+              [
+                ['ANALYZE', 'Phân tích tổng thể'],
+                ['CRITIQUE', 'Phản biện gay gắt'],
+                ['STRESS_TEST', 'Stress Test vĩ mô'],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => setAiMode(m)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  aiMode === m
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                    : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Question Input & Quick Prompts */}
+        <div className="space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={aiQuestion}
+              onChange={(e) => setAiQuestion(e.target.value)}
+              placeholder="Đặt câu hỏi cụ thể cho AI phản biện (VD: Tôi có đang cầm quá nhiều cổ phiếu so với vàng không?)..."
+              className="flex-1 px-3.5 py-2.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+            />
+            <button
+              type="button"
+              onClick={() => void handleRunAiReview()}
+              disabled={aiLoading || computed.rows.length === 0}
+              className="px-4 py-2.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${aiLoading ? 'animate-spin' : ''}`} />
+              {aiLoading ? 'AI đang phân tích & phản biện...' : 'Chạy Phân tích & Phản biện AI'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-slate-400">Gợi ý nhanh:</span>
+            {QUICK_AI_QUESTIONS.map((q) => (
+              <button
+                key={q}
+                type="button"
+                disabled={aiLoading}
+                onClick={() => void handleRunAiReview(aiMode, q)}
+                className="text-[11px] text-left text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 underline decoration-slate-300 dark:decoration-slate-700 underline-offset-2 disabled:opacity-50"
+              >
+                {q}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* AI Error Banner */}
+        {aiError && (
+          <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 p-3.5 flex items-start gap-2.5 text-xs text-rose-800 dark:text-rose-300">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{aiError}</span>
+          </div>
+        )}
+
+        {/* Loading Skeleton */}
+        {aiLoading && (
+          <div className="space-y-3 py-4">
+            <div className="h-4 w-2/3 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+            <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+            <div className="h-3 w-5/6 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+          </div>
+        )}
+
+        {/* Structured AI Output */}
+        {aiResult && !aiLoading && (
+          <div className="space-y-5 pt-2 border-t border-slate-100 dark:border-slate-800">
+            {/* Verdict Summary */}
+            <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+              <div className="lg:col-span-3 space-y-2">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {aiResult.headline}
+                </p>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {aiResult.overallAssessment}
+                </p>
+                {aiResult.directAnswer && (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide">
+                      Trả lời trực tiếp câu hỏi của bạn
+                    </p>
+                    <p className="text-xs leading-relaxed text-slate-800 dark:text-slate-200 mt-1">
+                      {aiResult.directAnswer}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 flex flex-col justify-between gap-3">
+                <div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Điểm đa dạng hóa
+                  </p>
+                  <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                    {Math.round(aiResult.diversificationScore)}/100
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Mức độ rủi ro</p>
+                  <p className={`text-xs font-semibold mt-0.5 ${riskLabelMap[aiResult.riskLevel].cls}`}>
+                    {riskLabelMap[aiResult.riskLevel].text}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Strengths & Platform Custody Note */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Điểm mạnh trong cơ cấu hiện tại</span>
+                </div>
+                <ul className="space-y-1.5 text-xs text-slate-700 dark:text-slate-300 list-disc pl-4">
+                  {aiResult.strengths.map((s, idx) => (
+                    <li key={idx} className="leading-relaxed">
+                      {s}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  <Scale className="w-4 h-4 text-slate-500" />
+                  <span>Đánh giá Sàn lưu giữ &amp; Thanh khoản (VPS / SSI / ZaloPay / TCBS / Vàng)</span>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {aiResult.platformAndLiquidityNote}
+                </p>
+              </div>
+            </div>
+
+            {/* Devil's Advocate Critiques */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-rose-700 dark:text-rose-400">
+                <ShieldAlert className="w-4 h-4" />
+                <span>Phản biện Trực diện &amp; Điểm mù Rủi ro ({aiResult.critiques.length} luận điểm)</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {aiResult.critiques.map((c, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-2 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="font-semibold text-slate-900 dark:text-slate-100">
+                        {c.title}
+                      </h4>
+                      <span
+                        className={`text-[11px] font-mono font-semibold shrink-0 ${
+                          c.severity === 'CAO'
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : c.severity === 'TRUNG_BINH'
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
+                        {c.severity === 'CAO'
+                          ? 'Mức Cao'
+                          : c.severity === 'TRUNG_BINH'
+                            ? 'Trung bình'
+                            : 'Lưu ý'}
+                      </span>
+                    </div>
+                    <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                      <span className="font-medium text-slate-900 dark:text-slate-100">
+                        Phản biện:{' '}
+                      </span>
+                      {c.counterArgument}
+                    </p>
+                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                      <span className="font-medium text-slate-800 dark:text-slate-200">
+                        Điểm mù:{' '}
+                      </span>
+                      {c.blindSpot}
+                    </p>
+                    <p className="text-emerald-800 dark:text-emerald-300 leading-relaxed pt-1 border-t border-slate-100 dark:border-slate-800">
+                      <span className="font-semibold">Kỷ luật kiểm soát: </span>
+                      {c.disciplineAction}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Stress Test Scenarios */}
+            <div className="space-y-3">
+              <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Kịch bản Kiểm tra Sức chịu đựng (Macro Stress Test)
+              </h3>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {aiResult.stressScenarios.map((sc, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-2 text-xs"
+                  >
+                    <p className="font-semibold text-slate-900 dark:text-slate-100">{sc.scenario}</p>
+                    <p className="text-rose-700 dark:text-rose-400 font-medium leading-relaxed">
+                      {sc.estimatedImpact}
+                    </p>
+                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
+                      {sc.defenseChecklist}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-400 dark:text-slate-500">
+              Lưu ý: Kết quả phân tích AI chỉ phục vụ rà soát cơ cấu tài sản và kỷ luật quản trị rủi ro; không phải khuyến nghị mua/bán mã cụ thể và không cam kết lợi nhuận.
+            </p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

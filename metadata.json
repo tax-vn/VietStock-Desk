@@ -1,0 +1,6 @@
+{
+  "name": "VietStock Desk",
+  "description": "Hệ thống thông tin giao dịch, phân tích vĩ mô, dòng tiền sóng ngành, BCTC chuẩn VAS và quản trị rủi ro danh mục chứng khoán Việt Nam.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable Hardened Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerPath(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidTicker(val) {
+      return val is string && val.size() >= 2 && val.size() <= 10 && val.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidExchange(val) {
+      return val is string && val in ['HOSE', 'HNX', 'UPCoM'];
+    }
+
+    // Validation Blueprint 1: UserRiskSettings
+    function isValidUserRiskSettings(data) {
+      return data.keys().hasAll([
+        'ownerId', 'cashNav', 'marginLimit', 'marginInterestRate',
+        'buyFeeRate', 'sellFeeRate', 'sellTaxRate',
+        'callMarginThreshold', 'forceSellThreshold',
+        'maxSingleStockPct', 'maxSectorPct',
+        'weightMacro', 'weightSector', 'weightFundamental', 'weightTechnical',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'cashNav', 'marginLimit', 'marginInterestRate',
+        'buyFeeRate', 'sellFeeRate', 'sellTaxRate',
+        'callMarginThreshold', 'forceSellThreshold',
+        'maxSingleStockPct', 'maxSectorPct',
+        'weightMacro', 'weightSector', 'weightFundamental', 'weightTechnical',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+      data.cashNav is number && data.cashNav >= 0 && data.cashNav <= 100000000000000 &&
+      data.marginLimit is number && data.marginLimit >= 0 && data.marginLimit <= 100000000000000 &&
+      data.marginInterestRate is number && data.marginInterestRate >= 0 && data.marginInterestRate <= 35 &&
+      data.buyFeeRate is number && data.buyFeeRate >= 0 && data.buyFeeRate <= 2 &&
+      data.sellFeeRate is number && data.sellFeeRate >= 0 && data.sellFeeRate <= 2 &&
+      data.sellTaxRate is number && data.sellTaxRate >= 0 && data.sellTaxRate <= 2 &&
+      data.callMarginThreshold is number && data.callMarginThreshold >= 10 && data.callMarginThreshold <= 80 &&
+      data.forceSellThreshold is number && data.forceSellThreshold >= 5 && data.forceSellThreshold < data.callMarginThreshold &&
+      data.maxSingleStockPct is number && data.maxSingleStockPct >= 5 && data.maxSingleStockPct <= 100 &&
+      data.maxSectorPct is number && data.maxSectorPct >= 10 && data.maxSectorPct <= 100 &&
+      data.weightMacro is number && data.weightMacro >= 0 && data.weightMacro <= 50 &&
+      data.weightSector is number && data.weightSector >= 0 && data.weightSector <= 50 &&
+      data.weightFundamental is number && data.weightFundamental >= 0 && data.weightFundamental <= 60 &&
+      data.weightTechnical is number && data.weightTechnical >= 0 && data.weightTechnical <= 60 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint 2: PortfolioPosition
+    function isValidPortfolioPosition(data) {
+      return data.keys().hasAll([
+        'ownerId', 'ticker', 'exchange', 'sector', 'shares',
+        'avgPrice', 'buyDate', 'stopLoss', 'targetPrice',
+        'marginRatio', 'thesis', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'ticker', 'exchange', 'sector', 'shares',
+        'avgPrice', 'buyDate', 'stopLoss', 'targetPrice',
+        'marginRatio', 'thesis', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+      isValidTicker(data.ticker) &&
+      isValidExchange(data.exchange) &&
+      data.sector is string && data.sector.size() >= 1 && data.sector.size() <= 60 &&
+      data.shares is number && data.shares > 0 && data.shares <= 100000000 &&
+      data.avgPrice is number && data.avgPrice > 0 && data.avgPrice <= 10000000 &&
+      isValidDateStr(data.buyDate) &&
+      data.stopLoss is number && data.stopLoss >= 0 && data.stopLoss <= 10000000 &&
+      data.targetPrice is number && data.targetPrice >= 0 && data.targetPrice <= 10000000 &&
+      data.marginRatio is number && data.marginRatio >= 0 && data.marginRatio <= 50 &&
+      data.thesis is string && data.thesis.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint 3: TradeJournalEntry
+    function isValidTradeJournalEntry(data) {
+      return data.keys().hasAll([
+        'ownerId', 'ticker', 'exchange', 'sector', 'side', 'tradeDate',
+        'price', 'shares', 'feeVnd', 'taxVnd', 'marginInterestVnd',
+        'realizedPnlVnd', 'rMultiple', 'marketRegime', 'reason', 'lesson', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'ticker', 'exchange', 'sector', 'side', 'tradeDate',
+        'price', 'shares', 'feeVnd', 'taxVnd', 'marginInterestVnd',
+        'realizedPnlVnd', 'rMultiple', 'marketRegime', 'reason', 'lesson', 'createdAt'
+      ]) &&
+      isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+      isValidTicker(data.ticker) &&
+      isValidExchange(data.exchange) &&
+      data.sector is string && data.sector.size() >= 1 && data.sector.size() <= 60 &&
+      data.side is string && data.side in ['BUY', 'SELL'] &&
+      isValidDateStr(data.tradeDate) &&
+      data.price is number && data.price > 0 && data.price <= 10000000 &&
+      data.shares is number && data.shares > 0 && data.shares <= 100000000 &&
+      data.feeVnd is number && data.feeVnd >= 0 && data.feeVnd <= 100000000000 &&
+      data.taxVnd is number && data.taxVnd >= 0 && data.taxVnd <= 100000000000 &&
+      data.marginInterestVnd is number && data.marginInterestVnd >= 0 && data.marginInterestVnd <= 100000000000 &&
+      data.realizedPnlVnd is number && data.realizedPnlVnd >= -1000000000000 && data.realizedPnlVnd <= 1000000000000 &&
+      data.rMultiple is number && data.rMultiple >= -100 && data.rMultiple <= 100 &&
+      data.marketRegime is string && data.marketRegime in ['Uptrend', 'Sideway', 'Downtrend'] &&
+      data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 600 &&
+      data.lesson is string && data.lesson.size() <= 600 &&
+      data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint 4: WatchlistItem
+    function isValidWatchlistItem(data) {
+      return data.keys().hasAll([
+        'ownerId', 'ticker', 'bucket', 'pivotPrice', 'stopLossPrice', 'note', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'ticker', 'bucket', 'pivotPrice', 'stopLossPrice', 'note', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+      isValidTicker(data.ticker) &&
+      data.bucket is string && data.bucket in ['BUY_READY', 'WATCH', 'RISK_ALERT'] &&
+      data.pivotPrice is number && data.pivotPrice >= 0 && data.pivotPrice <= 10000000 &&
+      data.stopLossPrice is number && data.stopLossPrice >= 0 && data.stopLossPrice <= 10000000 &&
+      data.note is string && data.note.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint 5: WealthAsset (Total Assets across VPS/SSI/ZaloPay/TCBS/Physical Gold)
+    function isValidAssetCode(val) {
+      return val is string && val.size() >= 2 && val.size() <= 20 && val.matches('^[A-Z0-9_\\-]+$');
+    }
+
+    function isValidWealthAsset(data) {
+      return data.keys().hasAll([
+        'ownerId', 'assetClass', 'platform', 'code', 'name', 'unit',
+        'quantity', 'avgBuyPrice', 'buyDate', 'manualPrice', 'note',
+        'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'assetClass', 'platform', 'code', 'name', 'unit',
+        'quantity', 'avgBuyPrice', 'buyDate', 'manualPrice', 'note',
+        'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+      data.assetClass is string && data.assetClass in ['STOCK', 'FUND', 'GOLD', 'CASH'] &&
+      data.platform is string && data.platform in ['VPS', 'SSI', 'ZALOPAY', 'TCBS', 'PHYSICAL_GOLD', 'OTHER'] &&
+      isValidAssetCode(data.code) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+      data.unit is string && data.unit in ['CP', 'CCQ', 'CHI', 'LUONG', 'VND'] &&
+      data.quantity is number && data.quantity > 0 && data.quantity <= 1000000000000 &&
+      data.avgBuyPrice is number && data.avgBuyPrice > 0 && data.avgBuyPrice <= 1000000000000 &&
+      isValidDateStr(data.buyDate) &&
+      data.manualPrice is number && data.manualPrice >= 0 && data.manualPrice <= 1000000000000 &&
+      data.note is string && data.note.size() <= 500 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Collection 1: User Risk & Scoring Settings
+    match /users/{userId}/settings/{settingId} {
+      allow get: if isOwnerPath(userId) && isValidId(userId) && isValidId(settingId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwnerPath(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId) && isValidId(userId) && settingId == 'profile' &&
+        isValidUserRiskSettings(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId) && isValidId(userId) && settingId == 'profile' &&
+        isValidUserRiskSettings(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cashNav', 'marginLimit', 'marginInterestRate',
+          'buyFeeRate', 'sellFeeRate', 'sellTaxRate',
+          'callMarginThreshold', 'forceSellThreshold',
+          'maxSingleStockPct', 'maxSectorPct',
+          'weightMacro', 'weightSector', 'weightFundamental', 'weightTechnical',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // Collection 2: Portfolio Positions
+    match /users/{userId}/positions/{positionId} {
+      allow get: if isOwnerPath(userId) && isValidId(userId) && isValidId(positionId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwnerPath(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId) && isValidId(userId) && isValidId(positionId) &&
+        isValidPortfolioPosition(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId) && isValidId(userId) && isValidId(positionId) &&
+        isValidPortfolioPosition(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().ticker == existing().ticker &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'exchange', 'sector', 'shares', 'avgPrice', 'buyDate',
+          'stopLoss', 'targetPrice', 'marginRatio', 'thesis', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(userId) && isValidId(positionId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection 3: Trade Journal Entries
+    match /users/{userId}/trades/{tradeId} {
+      allow get: if isOwnerPath(userId) && isValidId(userId) && isValidId(tradeId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwnerPath(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId) && isValidId(userId) && isValidId(tradeId) &&
+        isValidTradeJournalEntry(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if isOwnerPath(userId) && isValidId(userId) && isValidId(tradeId) &&
+        isValidTradeJournalEntry(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reason', 'lesson']);
+      allow delete: if isOwnerPath(userId) && isValidId(userId) && isValidId(tradeId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection 4: Watchlist Items
+    match /users/{userId}/watchlist/{tickerId} {
+      allow get: if isOwnerPath(userId) && isValidId(userId) && isValidId(tickerId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwnerPath(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId) && isValidId(userId) && isValidId(tickerId) &&
+        isValidWatchlistItem(incoming()) &&
+        incoming().ticker == tickerId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId) && isValidId(userId) && isValidId(tickerId) &&
+        isValidWatchlistItem(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().ticker == existing().ticker &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'bucket', 'pivotPrice', 'stopLossPrice', 'note', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(userId) && isValidId(tickerId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Collection 5: Wealth Assets (Stocks, Mutual Funds/ETFs, Physical Gold, Cash)
+    match /users/{userId}/assets/{assetId} {
+      allow get: if isOwnerPath(userId) && isValidId(userId) && isValidId(assetId) && (resource == null || existing().ownerId == request.auth.uid);
+      allow list: if isOwnerPath(userId) && existing().ownerId == request.auth.uid;
+      allow create: if isOwnerPath(userId) && isValidId(userId) && isValidId(assetId) &&
+        isValidWealthAsset(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwnerPath(userId) && isValidId(userId) && isValidId(assetId) &&
+        isValidWealthAsset(incoming()) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'assetClass', 'platform', 'code', 'name', 'unit',
+          'quantity', 'avgBuyPrice', 'buyDate', 'manualPrice', 'note', 'updatedAt'
+        ]);
+      allow delete: if isOwnerPath(userId) && isValidId(userId) && isValidId(assetId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}
