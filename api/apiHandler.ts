@@ -417,7 +417,7 @@ NGUYÊN TẮC BẮT BUỘC:
       system_instruction: systemInstruction,
       input: promptInput,
       generation_config: {
-        thinking_level: 'medium',
+        thinking_level: 'high',
       },
       response_format: {
         type: 'text',
@@ -622,7 +622,7 @@ QUY TẮC BẮT BUỘC:
       system_instruction: systemInstruction,
       input: inputPayload,
       generation_config: {
-        thinking_level: 'medium',
+        thinking_level: 'high',
       },
       response_format: {
         type: 'text',
@@ -785,7 +785,7 @@ Nhiệm vụ: Đọc dòng tin tức trực tuyến mới nhất từ các ngu�
       system_instruction: systemInstruction,
       input: inputPayload,
       generation_config: {
-        thinking_level: 'medium',
+        thinking_level: 'high',
       },
       response_format: {
         type: 'text',
@@ -923,7 +923,7 @@ Nhiệm vụ: Đọc trực tiếp các bài báo mới nhất từ các nguồn
       system_instruction: systemInstruction,
       input: inputPayload,
       generation_config: {
-        thinking_level: 'medium',
+        thinking_level: 'high',
       },
       response_format: {
         type: 'text',
