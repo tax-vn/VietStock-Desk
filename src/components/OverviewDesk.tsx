@@ -10,10 +10,7 @@ import {
   ShieldAlert,
   TrendingUp,
 } from 'lucide-react';
-import {
-  CORPORATE_EVENTS,
-  SMART_MONEY_SESSIONS,
-} from '../data/vnMarketData';
+import { CORPORATE_EVENTS } from '../data/vnMarketData';
 import type {
   GoldenWindow,
   MacroIndicator,
@@ -22,10 +19,12 @@ import type {
   PortfolioPosition,
   ScoredStock,
   SectorRsRecord,
+  SmartMoneySession,
   UserRiskSettings,
   VnIndexSession,
   WatchlistItem,
 } from '../types';
+import type { PriceAlert } from '../utils/alertEngine';
 import {
   calculateT25Settlement,
   formatPriceK,
@@ -33,6 +32,7 @@ import {
   formatVnd,
   type PortfolioMetrics,
 } from '../utils/vnMarketMath';
+import { PriceAlertBanner } from './PriceAlertBanner';
 
 interface OverviewDeskProps {
   goldenWindow: GoldenWindow;
@@ -41,6 +41,7 @@ interface OverviewDeskProps {
   onChangeRegime: (r: MarketRegime) => void;
   macroIndicators: MacroIndicator[];
   vnIndexSessions: VnIndexSession[];
+  smartMoneySessions: SmartMoneySession[];
   sectorRankings: SectorRsRecord[];
   latestTradingDate: string;
   distributionDays25: number;
@@ -51,6 +52,7 @@ interface OverviewDeskProps {
   scoredStocks: ScoredStock[];
   positions: PortfolioPosition[];
   watchlist: WatchlistItem[];
+  priceAlerts: PriceAlert[];
   portfolioMetrics: PortfolioMetrics;
   settings: UserRiskSettings;
   onNavigate: (tab: NavTab) => void;
@@ -102,6 +104,7 @@ export function OverviewDesk({
   onChangeRegime,
   macroIndicators,
   vnIndexSessions,
+  smartMoneySessions,
   sectorRankings,
   latestTradingDate,
   distributionDays25,
@@ -112,6 +115,7 @@ export function OverviewDesk({
   scoredStocks,
   positions,
   watchlist,
+  priceAlerts,
   portfolioMetrics,
   settings,
   onNavigate,
@@ -126,7 +130,7 @@ export function OverviewDesk({
     prevSession && prevSession.vn30 > 0
       ? ((latestSession.vn30 - prevSession.vn30) / prevSession.vn30) * 100
       : 0;
-  const latestFlow = SMART_MONEY_SESSIONS[SMART_MONEY_SESSIONS.length - 1];
+  const latestFlow = smartMoneySessions[smartMoneySessions.length - 1];
   const distDaysCount = distributionDays25;
   const regimeInfo = REGIME_CONFIG[regime];
 
@@ -371,6 +375,13 @@ export function OverviewDesk({
           </div>
         </div>
       </section>
+
+      {/* Proactive Portfolio Stop-Loss / Target & Watchlist Pivot Alerts */}
+      <PriceAlertBanner
+        alerts={priceAlerts}
+        latestTradingDate={latestTradingDate}
+        onNavigate={onNavigate}
+      />
 
       {/* Full-width 4-Column KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">

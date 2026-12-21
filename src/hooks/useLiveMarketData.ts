@@ -3,6 +3,7 @@ import {
   CURRENT_TRADING_DATE,
   MACRO_INDICATORS,
   SECTOR_RS_RANKINGS,
+  SMART_MONEY_SESSIONS,
   VNINDEX_SESSIONS,
   VN_STOCK_UNIVERSE,
 } from '../data/vnMarketData';
@@ -10,6 +11,7 @@ import type {
   MacroIndicator,
   MarketRegime,
   SectorRsRecord,
+  SmartMoneySession,
   StockRecord,
   VnIndexSession,
 } from '../types';
@@ -54,6 +56,33 @@ interface LiveApiSectorPatch {
   waveStage: 'Tích lũy' | 'Dẫn dắt' | 'Mở rộng' | 'Phân phối';
 }
 
+interface LiveFundamentalPatch {
+  pe?: number;
+  pb?: number;
+  roe?: number;
+}
+
+interface LiveForeignSession {
+  date: string;
+  isoDate: string;
+  foreignNetBil: number;
+}
+
+export interface CustomTickerQuote {
+  ticker: string;
+  name: string;
+  exchange: string;
+  price: number;
+  refPrice: number;
+  changePct: number;
+  aboveMa20: boolean;
+  aboveMa50: boolean;
+  pivotPrice: number;
+  stopLossRef: number;
+  volRatio20d: number;
+  lastDate: string;
+}
+
 interface LiveApiResponse {
   fetchedAt: string;
   latestTradingDate: string;
@@ -64,8 +93,12 @@ interface LiveApiResponse {
   vnIndexSessions: VnIndexSession[];
   stocks: Record<string, LiveApiStockPatch>;
   sectors: LiveApiSectorPatch[];
-  macroPatches: Record<string, LiveApiMacroPatch>;
+  macroPatches: Record<string, LiveMacroPatchCompat>;
+  fundamentalPatches?: Record<string, LiveFundamentalPatch>;
+  foreignSessions?: LiveForeignSession[];
 }
+
+type LiveMacroPatchCompat = LiveApiMacroPatch;
 
 export interface LiveMarketState {
   isLive: boolean;
@@ -79,11 +112,16 @@ export interface LiveMarketState {
   distributionDays25: number;
   macroIndicators: MacroIndicator[];
   vnIndexSessions: VnIndexSession[];
+  smartMoneySessions: SmartMoneySession[];
+  hasLiveForeignFlow: boolean;
+  hasLiveFundamentals: boolean;
   sectorRankings: SectorRsRecord[];
   stockUniverse: StockRecord[];
   customPrices: Record<string, number>;
+  customQuotes: Record<string, CustomTickerQuote>;
   refreshLive: (force?: boolean) => Promise<void>;
   fetchCustomQuote: (ticker: string) => Promise<number | null>;
+  syncExtraTickers: (tickers: string[]) => Promise<void>;
 }
 
 const AUTO_REFRESH_MS = 3 * 60 * 1000;
@@ -103,17 +141,40 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
 
   const [macroIndicators, setMacroIndicators] = useState<MacroIndicator[]>(MACRO_INDICATORS);
   const [vnIndexSessions, setVnIndexSessions] = useState<VnIndexSession[]>(VNINDEX_SESSIONS);
+  const [smartMoneySessions, setSmartMoneySessions] =
+    useState<SmartMoneySession[]>(SMART_MONEY_SESSIONS);
+  const [hasLiveForeignFlow, setHasLiveForeignFlow] = useState(false);
+  const [hasLiveFundamentals, setHasLiveFundamentals] = useState(false);
   const [sectorRankings, setSectorRankings] = useState<SectorRsRecord[]>(SECTOR_RS_RANKINGS);
   const [stockUniverse, setStockUniverse] = useState<StockRecord[]>(VN_STOCK_UNIVERSE);
   const [customPrices, setCustomPrices] = useState<Record<string, number>>({});
+  const [customQuotes, setCustomQuotes] = useState<Record<string, CustomTickerQuote>>({});
   const [hasAppliedInitialRegime, setHasAppliedInitialRegime] = useState(false);
 
   const applyPayload = useCallback(
     (payload: LiveApiResponse) => {
       const liveSectorMap = new Map(payload.sectors.map((s) => [s.sector, s]));
+      const fundPatches = payload.fundamentalPatches || {};
+      const fundPatchCount = Object.keys(fundPatches).length;
 
       if (payload.vnIndexSessions.length >= 5) {
         setVnIndexSessions(payload.vnIndexSessions);
+      }
+
+      if (Array.isArray(payload.foreignSessions) && payload.foreignSessions.length >= 3) {
+        const mergedForeign: SmartMoneySession[] = payload.foreignSessions.map((fs, idx) => {
+          const fallback = SMART_MONEY_SESSIONS[idx % SMART_MONEY_SESSIONS.length];
+          return {
+            date: fs.date,
+            foreignNetBil: fs.foreignNetBil,
+            propNetBil: fallback?.propNetBil ?? 0,
+            putThroughBil: fallback?.putThroughBil ?? 1200,
+            topForeignBuy: fallback?.topForeignBuy ?? 'Nhóm dẫn dắt HOSE',
+            topForeignSell: fallback?.topForeignSell ?? 'Chốt lời luân phiên',
+          };
+        });
+        setSmartMoneySessions(mergedForeign);
+        setHasLiveForeignFlow(true);
       }
 
       if (payload.sectors.length > 0) {
@@ -138,34 +199,61 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
       if (payload.liveTickerCount > 0) {
         const mergedStocks = VN_STOCK_UNIVERSE.map((base) => {
           const live = payload.stocks[base.ticker];
-          if (!live) return base;
+          const fund = fundPatches[base.ticker];
+          if (!live && !fund) return base;
           const secLive = liveSectorMap.get(base.sector);
           const dynamicRiskFlags = [...base.riskFlags.filter((f) => !f.includes('MA50'))];
-          if (!live.aboveMa50 && live.changePct <= -2.5) {
+          if (live && !live.aboveMa50 && live.changePct <= -2.5) {
             dynamicRiskFlags.unshift(
               `Đang suy yếu dưới MA50 (${live.changePct.toFixed(2)}%, Vol ${live.volRatio20d}x TB20)`
             );
           }
 
+          const nextNonFinancial =
+            base.nonFinancial && fund
+              ? {
+                  ...base.nonFinancial,
+                  pe: fund.pe ?? base.nonFinancial.pe,
+                  pb: fund.pb ?? base.nonFinancial.pb,
+                  roe: fund.roe ?? base.nonFinancial.roe,
+                }
+              : base.nonFinancial;
+
+          const nextBank =
+            base.bank && fund
+              ? {
+                  ...base.bank,
+                  pb: fund.pb ?? base.bank.pb,
+                  roe: fund.roe ?? base.bank.roe,
+                }
+              : base.bank;
+
           return {
             ...base,
-            price: live.price,
-            refPrice: live.refPrice,
-            changePct: live.changePct,
-            avgVal20dBil: live.avgVal20dBil,
-            volRatio20d: live.volRatio20d,
-            aboveMa20: live.aboveMa20,
-            aboveMa50: live.aboveMa50,
-            rs3M: live.rs3M,
-            pivotPrice: live.pivotPrice,
-            stopLossRef: live.stopLossRef,
-            basePattern: live.basePattern,
-            technicalScoreRaw: live.technicalScoreRaw,
+            ...(live
+              ? {
+                  price: live.price,
+                  refPrice: live.refPrice,
+                  changePct: live.changePct,
+                  avgVal20dBil: live.avgVal20dBil,
+                  volRatio20d: live.volRatio20d,
+                  aboveMa20: live.aboveMa20,
+                  aboveMa50: live.aboveMa50,
+                  rs3M: live.rs3M,
+                  pivotPrice: live.pivotPrice,
+                  stopLossRef: live.stopLossRef,
+                  basePattern: live.basePattern,
+                  technicalScoreRaw: live.technicalScoreRaw,
+                }
+              : {}),
             sectorScoreRaw: secLive ? secLive.rs3M : base.sectorScoreRaw,
             riskFlags: dynamicRiskFlags,
+            nonFinancial: nextNonFinancial,
+            bank: nextBank,
           };
         });
         setStockUniverse(mergedStocks);
+        setHasLiveFundamentals(fundPatchCount > 0);
       }
 
       if (Object.keys(payload.macroPatches).length > 0) {
@@ -245,6 +333,36 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
     }
   }, []);
 
+  const syncExtraTickers = useCallback(async (tickers: string[]) => {
+    const cleanList = Array.from(
+      new Set(
+        tickers
+          .map((t) => t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))
+          .filter((t) => t.length >= 2)
+      )
+    ).slice(0, 15);
+    if (cleanList.length === 0) return;
+
+    try {
+      const res = await fetch(
+        `/api/market/quotes?tickers=${encodeURIComponent(cleanList.join(','))}`
+      );
+      if (!res.ok) return;
+      const data = (await res.json()) as { quotes?: Record<string, CustomTickerQuote> };
+      if (!data.quotes) return;
+      const pricePatch: Record<string, number> = {};
+      for (const [tk, q] of Object.entries(data.quotes)) {
+        if (q.price > 0) pricePatch[tk] = q.price;
+      }
+      setCustomQuotes((prev) => ({ ...prev, ...data.quotes }));
+      if (Object.keys(pricePatch).length > 0) {
+        setCustomPrices((prev) => ({ ...prev, ...pricePatch }));
+      }
+    } catch {
+      // Non-blocking background sync
+    }
+  }, []);
+
   useEffect(() => {
     void refreshLive(false);
     const timer = window.setInterval(() => {
@@ -265,10 +383,15 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
     distributionDays25,
     macroIndicators,
     vnIndexSessions,
+    smartMoneySessions,
+    hasLiveForeignFlow,
+    hasLiveFundamentals,
     sectorRankings,
     stockUniverse,
     customPrices,
+    customQuotes,
     refreshLive,
     fetchCustomQuote,
+    syncExtraTickers,
   };
 }

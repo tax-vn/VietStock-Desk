@@ -47,6 +47,39 @@
         "updatedAt"
       ]
     },
+    "UserAppearanceSettings": {
+      "title": "UserAppearanceSettings",
+      "description": "Tùy chỉnh giao diện hiển thị (chế độ màu, màu nhấn, kiểu chữ, cỡ chữ, mật độ bảng, bố cục) đồng bộ theo tài khoản Google.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "themeMode": { "type": "string", "enum": ["light", "dark", "system"] },
+        "accent": { "type": "string", "enum": ["slate", "emerald", "blue", "amber"] },
+        "fontFamily": { "type": "string", "enum": ["default", "be-vietnam", "manrope", "editorial"] },
+        "fontScale": { "type": "string", "enum": ["sm", "md", "lg", "xl"] },
+        "density": { "type": "string", "enum": ["compact", "comfortable", "spacious"] },
+        "wideLayout": { "type": "boolean" },
+        "sidebarCollapsed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "themeMode",
+        "accent",
+        "fontFamily",
+        "fontScale",
+        "density",
+        "wideLayout",
+        "sidebarCollapsed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "PortfolioPosition": {
       "title": "PortfolioPosition",
       "description": "Vị thế cổ phiếu đang nắm giữ trong danh mục kèm ngày mua T+2.5, ngưỡng cắt lỗ và tỷ lệ ký quỹ.",

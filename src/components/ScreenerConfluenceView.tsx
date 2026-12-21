@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { SECTOR_RS_RANKINGS } from '../data/vnMarketData';
+import type { CustomTickerQuote } from '../hooks/useLiveMarketData';
 import type {
   AiScreenerResponse,
   AiScreenerStyle,
@@ -24,17 +25,20 @@ import type {
   WatchlistBucket,
   WatchlistItem,
 } from '../types';
+import { fetchProtectedJson, loadAiCache, saveAiCache } from '../utils/aiClient';
 import {
   formatPriceK,
   formatSignedPct,
   getExchangeBandPct,
 } from '../utils/vnMarketMath';
+import { CustomWatchlistPanel } from './CustomWatchlistPanel';
 
 interface ScreenerConfluenceViewProps {
   regime: MarketRegime;
   scoredStocks: ScoredStock[];
   settings: UserRiskSettings;
   watchlist: WatchlistItem[];
+  customQuotes: Record<string, CustomTickerQuote>;
   initialSectorFilter: string;
   initialTicker?: string | null;
   onSaveSettings: (next: Omit<UserRiskSettings, 'ownerId'>) => Promise<void>;
@@ -46,6 +50,7 @@ interface ScreenerConfluenceViewProps {
     note: string;
   }) => Promise<void>;
   onRemoveWatchlist: (ticker: string) => Promise<void>;
+  onSyncExtraTickers: (tickers: string[]) => Promise<void>;
   onQuickAddPosition: (stock: ScoredStock) => void;
 }
 
@@ -60,11 +65,13 @@ export function ScreenerConfluenceView({
   scoredStocks,
   settings,
   watchlist,
+  customQuotes,
   initialSectorFilter,
   initialTicker,
   onSaveSettings,
   onUpsertWatchlist,
   onRemoveWatchlist,
+  onSyncExtraTickers,
   onQuickAddPosition,
 }: ScreenerConfluenceViewProps) {
   const [search, setSearch] = useState('');
@@ -84,12 +91,14 @@ export function ScreenerConfluenceView({
   const [selectedTicker, setSelectedTicker] = useState<string | null>(initialTicker ?? null);
   const [watchNote, setWatchNote] = useState('');
 
-  // AI Screener Advisor state
+  // AI Screener Advisor state (hydrated from 24h local cache)
   const [aiStyle, setAiStyle] = useState<AiScreenerStyle>('SECTOR_WAVE');
   const [aiPrompt, setAiPrompt] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [aiResult, setAiResult] = useState<AiScreenerResponse | null>(null);
+  const [aiResult, setAiResult] = useState<AiScreenerResponse | null>(
+    () => loadAiCache<AiScreenerResponse>('screener-advisor')?.data ?? null
+  );
 
   const watchlistSet = useMemo(() => new Set(watchlist.map((w) => w.ticker)), [watchlist]);
 
@@ -197,10 +206,9 @@ export function ScreenerConfluenceView({
         };
       });
 
-      const res = await fetch('/api/ai/screener-advisor', {
+      const data = await fetchProtectedJson<AiScreenerResponse>('/api/ai/screener-advisor', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           strategyStyle: styleToUse,
           userPrompt: promptToUse,
           regime,
@@ -211,16 +219,16 @@ export function ScreenerConfluenceView({
             weightTechnical: settings.weightTechnical,
           },
           stocks: universeToSend,
-        }),
+        },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setAiError(data?.error || 'Không thể chạy bộ lọc AI lúc này.');
-        return;
-      }
-      setAiResult(data as AiScreenerResponse);
-    } catch {
-      setAiError('Mất kết nối tới máy chủ phân tích AI. Vui lòng thử lại.');
+      setAiResult(data);
+      saveAiCache('screener-advisor', data);
+    } catch (err) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'Mất kết nối tới máy chủ phân tích AI. Vui lòng thử lại.'
+      );
     } finally {
       setAiLoading(false);
     }
@@ -259,6 +267,16 @@ export function ScreenerConfluenceView({
           Tùy chỉnh trọng số ({settings.weightMacro}/{settings.weightSector}/{settings.weightFundamental}/{settings.weightTechnical})
         </button>
       </div>
+
+      {/* Custom Watchlist & Proactive Pivot / Stop-Loss Tracker */}
+      <CustomWatchlistPanel
+        watchlist={watchlist}
+        scoredStocks={scoredStocks}
+        customQuotes={customQuotes}
+        onUpsertWatchlist={onUpsertWatchlist}
+        onRemoveWatchlist={onRemoveWatchlist}
+        onSyncExtraTickers={onSyncExtraTickers}
+      />
 
       {/* Collapsible Weight Editor */}
       {showWeights && (

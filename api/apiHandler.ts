@@ -2,8 +2,10 @@
 // Runs identically on both Node.js (server.ts) and Cloudflare Workers (worker.ts)
 
 import { GoogleGenAI } from '@google/genai';
+import { verifyFirebaseCaller, type AuthGuardEnv } from './authGuard.ts';
 import {
   buildWealthPricesPayload,
+  fetchBatchTickerQuotes,
   fetchJsonWithTimeout,
   fetchVndirectHistory,
   fetchVndirectSymbolInfo,
@@ -12,8 +14,13 @@ import {
   roundToStep,
 } from './marketWealth.ts';
 import { fetchTickerTrustedNews, getLiveNewsSnapshot } from './newsEngine.ts';
+import {
+  buildScheduledBriefingMessage,
+  runScheduledTelegramBriefing,
+  type TelegramCronEnv,
+} from './telegramCron.ts';
 
-export interface ApiRuntimeEnv {
+export interface ApiRuntimeEnv extends AuthGuardEnv, TelegramCronEnv {
   GEMINI_API_KEY?: string;
 }
 
@@ -1049,6 +1056,20 @@ export async function handleApiRequest(
     return jsonResponse({ items }, 200, { 'Cache-Control': 'public, max-age=300' });
   }
 
+  // 3b. GET /api/market/quotes?tickers=FPT,VCB,...
+  if (method === 'GET' && pathname === '/api/market/quotes') {
+    try {
+      const rawTickers = url.searchParams.get('tickers') || '';
+      const quotes = await fetchBatchTickerQuotes(rawTickers);
+      return jsonResponse({ quotes, fetchedAt: new Date().toISOString() }, 200, {
+        'Cache-Control': 'public, max-age=60',
+      });
+    } catch (err) {
+      console.error('Error fetching batch custom quotes:', err);
+      return jsonResponse({ error: 'Không thể cập nhật giá nhóm mã Watchlist.' }, 503);
+    }
+  }
+
   // 4. GET /api/wealth/prices
   if (method === 'GET' && pathname === '/api/wealth/prices') {
     try {
@@ -1097,34 +1118,89 @@ export async function handleApiRequest(
     }
   }
 
-  // 7. POST /api/ai/wealth-review
-  if (method === 'POST' && pathname === '/api/ai/wealth-review') {
-    return handleWealthReview(request, env);
-  }
-
-  // 8. POST /api/ai/screener-advisor
-  if (method === 'POST' && pathname === '/api/ai/screener-advisor') {
-    return handleScreenerAdvisor(request, env);
-  }
-
-  // 9. POST /api/ai/news-strategy
-  if (method === 'POST' && pathname === '/api/ai/news-strategy') {
-    return handleNewsStrategy(request, env);
-  }
-
-  // 10. POST /api/ai/ticker-news-brief
-  if (method === 'POST' && pathname === '/api/ai/ticker-news-brief') {
+  // 7-10. Protected AI endpoints (Verified Firebase Sign-in + optional Email Allowlist + Rate Limit)
+  if (
+    method === 'POST' &&
+    (pathname === '/api/ai/wealth-review' ||
+      pathname === '/api/ai/screener-advisor' ||
+      pathname === '/api/ai/news-strategy' ||
+      pathname === '/api/ai/ticker-news-brief')
+  ) {
+    const authResult = await verifyFirebaseCaller(request, env, {
+      enforceEmailAllowlist: true,
+      rateLimitBucket: 'ai',
+      maxRequests: 12,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!authResult.ok) {
+      return jsonResponse(
+        { error: authResult.error, code: authResult.status === 401 ? 'AUTH_REQUIRED' : 'ACCESS_DENIED' },
+        authResult.status,
+        authResult.retryAfterSec ? { 'Retry-After': String(authResult.retryAfterSec) } : {}
+      );
+    }
+    if (pathname === '/api/ai/wealth-review') return handleWealthReview(request, env);
+    if (pathname === '/api/ai/screener-advisor') return handleScreenerAdvisor(request, env);
+    if (pathname === '/api/ai/news-strategy') return handleNewsStrategy(request, env);
     return handleTickerNewsBrief(request, env);
   }
 
-  // 11. POST /api/telegram/detect-chat
-  if (method === 'POST' && pathname === '/api/telegram/detect-chat') {
-    return handleTelegramDetectChat(request);
-  }
+  // 11-14. Protected Telegram & Cron endpoints (Verified Firebase Sign-in + Rate Limit)
+  if (pathname.startsWith('/api/telegram/')) {
+    const authResult = await verifyFirebaseCaller(request, env, {
+      enforceEmailAllowlist: false,
+      rateLimitBucket: 'telegram',
+      maxRequests: 20,
+      windowMs: 5 * 60 * 1000,
+    });
+    if (!authResult.ok) {
+      return jsonResponse(
+        { error: authResult.error, code: authResult.status === 401 ? 'AUTH_REQUIRED' : 'ACCESS_DENIED' },
+        authResult.status,
+        authResult.retryAfterSec ? { 'Retry-After': String(authResult.retryAfterSec) } : {}
+      );
+    }
 
-  // 12. POST /api/telegram/send
-  if (method === 'POST' && pathname === '/api/telegram/send') {
-    return handleTelegramSend(request);
+    if (method === 'GET' && pathname === '/api/telegram/cron-status') {
+      const botOk = TELEGRAM_BOT_TOKEN_REGEX.test(String(env.TELEGRAM_BOT_TOKEN || '').trim());
+      const chatOk = TELEGRAM_CHAT_ID_REGEX.test(String(env.TELEGRAM_CHAT_ID || '').trim());
+      const allowlistActive = Boolean((env.ALLOWED_AI_EMAILS || '').trim());
+      return jsonResponse({
+        cronConfigured: botOk && chatOk,
+        hasBotSecret: botOk,
+        hasChatSecret: chatOk,
+        aiAllowlistActive: allowlistActive,
+        schedules: ['08:35 (Thứ 2–6 · Trước phiên)', '15:15 (Thứ 2–6 · Sau phiên)'],
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/telegram/run-cron-test') {
+      const parsedBody = await parseJsonBody<{ slot?: 'PRE_MARKET' | 'POST_MARKET' }>(request);
+      if (!parsedBody.ok) return parsedBody.response;
+      const slot = parsedBody.data?.slot === 'PRE_MARKET' ? 'PRE_MARKET' : 'POST_MARKET';
+      const cronExpr = slot === 'PRE_MARKET' ? '35 1 * * 1-5' : '15 8 * * 1-5';
+      try {
+        const res = await runScheduledTelegramBriefing(env, cronExpr);
+        if (!res.sent) {
+          const preview = await buildScheduledBriefingMessage(slot);
+          return jsonResponse({ ok: false, error: res.reason, preview }, 400);
+        }
+        return jsonResponse({ ok: true, slot: res.slot, sentAt: new Date().toISOString() });
+      } catch {
+        return jsonResponse(
+          { error: 'Không thể gửi thử bản tin tự động lúc này. Vui lòng kiểm tra Secrets trên Cloudflare.' },
+          502
+        );
+      }
+    }
+
+    if (method === 'POST' && pathname === '/api/telegram/detect-chat') {
+      return handleTelegramDetectChat(request);
+    }
+
+    if (method === 'POST' && pathname === '/api/telegram/send') {
+      return handleTelegramSend(request);
+    }
   }
 
   return jsonResponse({ error: 'Không tìm thấy endpoint API yêu cầu.' }, 404);

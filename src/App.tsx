@@ -28,6 +28,7 @@ import { useCloudDesk } from './hooks/useCloudDesk';
 import { useLiveMarketData } from './hooks/useLiveMarketData';
 import { useLiveNews } from './hooks/useLiveNews';
 import type { GoldenWindow, MarketRegime, NavTab, ScoredStock } from './types';
+import { computePriceAlerts } from './utils/alertEngine';
 import { computePortfolioMetrics, scoreStock } from './utils/vnMarketMath';
 
 const MacroRegimeView = lazy(() =>
@@ -94,7 +95,9 @@ export default function App() {
     Record<string, { delta: number; count: number }>
   >({});
 
-  const { appearance, updateAppearance, resetAppearance } = useAppearanceSettings();
+  const { appearance, cloudSynced, updateAppearance, resetAppearance } = useAppearanceSettings(
+    desk.user?.uid ?? null
+  );
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -145,12 +148,35 @@ export default function App() {
     ]
   );
 
+  // Auto-sync live quotes for any custom Watchlist / Portfolio ticker outside the default 17 VN30/Midcap stocks
+  const extraTickersKey = useMemo(() => {
+    const builtIn = new Set(liveMarket.stockUniverse.map((s) => s.ticker));
+    const extras = new Set<string>();
+    for (const w of desk.watchlist) {
+      if (!builtIn.has(w.ticker)) extras.add(w.ticker);
+    }
+    for (const p of desk.positions) {
+      if (!builtIn.has(p.ticker)) extras.add(p.ticker);
+    }
+    return Array.from(extras).sort().join(',');
+  }, [liveMarket.stockUniverse, desk.watchlist, desk.positions]);
+
+  useEffect(() => {
+    if (!extraTickersKey) return;
+    void liveMarket.syncExtraTickers(extraTickersKey.split(','));
+  }, [extraTickersKey, liveMarket.syncExtraTickers]);
+
   const priceLookup = useMemo(
     () => ({
       ...liveMarket.customPrices,
       ...Object.fromEntries(scoredStocks.map((s) => [s.ticker, s.price])),
     }),
     [scoredStocks, liveMarket.customPrices]
+  );
+
+  const priceAlerts = useMemo(
+    () => computePriceAlerts(desk.positions, desk.watchlist, priceLookup),
+    [desk.positions, desk.watchlist, priceLookup]
   );
 
   const portfolioMetrics = useMemo(
@@ -365,6 +391,7 @@ export default function App() {
             <PWAInstallButton />
             <AppearanceMenu
               appearance={appearance}
+              cloudSynced={cloudSynced}
               onUpdate={updateAppearance}
               onReset={resetAppearance}
               open={appearanceOpen}
@@ -425,6 +452,7 @@ export default function App() {
                 onChangeRegime={setRegime}
                 macroIndicators={liveMarket.macroIndicators}
                 vnIndexSessions={liveMarket.vnIndexSessions}
+                smartMoneySessions={liveMarket.smartMoneySessions}
                 sectorRankings={liveMarket.sectorRankings}
                 latestTradingDate={liveMarket.latestTradingDate}
                 distributionDays25={liveMarket.distributionDays25}
@@ -435,6 +463,7 @@ export default function App() {
                 scoredStocks={scoredStocks}
                 positions={desk.positions}
                 watchlist={desk.watchlist}
+                priceAlerts={priceAlerts}
                 portfolioMetrics={portfolioMetrics}
                 settings={desk.settings}
                 onNavigate={setActiveTab}
@@ -459,6 +488,8 @@ export default function App() {
             {activeTab === 'flow' && (
               <SmartMoneySectorView
                 sectorRankings={liveMarket.sectorRankings}
+                smartMoneySessions={liveMarket.smartMoneySessions}
+                hasLiveForeignFlow={liveMarket.hasLiveForeignFlow}
                 onSelectSectorFilter={handleSelectSectorFilter}
                 onSelectStockDetail={handleSelectStockDetail}
               />
@@ -494,11 +525,13 @@ export default function App() {
                 scoredStocks={scoredStocks}
                 settings={desk.settings}
                 watchlist={desk.watchlist}
+                customQuotes={liveMarket.customQuotes}
                 initialSectorFilter={screenerSector}
                 initialTicker={focusedTicker}
                 onSaveSettings={desk.saveSettings}
                 onUpsertWatchlist={desk.upsertWatchlist}
                 onRemoveWatchlist={desk.removeWatchlist}
+                onSyncExtraTickers={liveMarket.syncExtraTickers}
                 onQuickAddPosition={handleQuickAddPosition}
               />
             )}

@@ -23,6 +23,7 @@ import type {
   TickerNewsResponse,
   WatchlistItem,
 } from '../types';
+import { fetchProtectedJson, loadAiCache, saveAiCache } from '../utils/aiClient';
 import { formatPriceK, formatSignedPct } from '../utils/vnMarketMath';
 
 interface NewsIntelligenceViewProps {
@@ -97,7 +98,9 @@ export const NewsIntelligenceView: React.FC<NewsIntelligenceViewProps> = ({
   const [tickerAiError, setTickerAiError] = useState<string | null>(null);
 
   const [aiFocusInput, setAiFocusInput] = useState<string>('');
-  const [aiResult, setAiResult] = useState<AiNewsStrategyResponse | null>(null);
+  const [aiResult, setAiResult] = useState<AiNewsStrategyResponse | null>(
+    () => loadAiCache<AiNewsStrategyResponse>('news-strategy')?.data ?? null
+  );
   const [aiLoading, setAiLoading] = useState<boolean>(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
@@ -120,7 +123,7 @@ export const NewsIntelligenceView: React.FC<NewsIntelligenceViewProps> = ({
     setTickerInput(code);
     setTickerLoading(true);
     setTickerError(null);
-    setTickerAiBrief(null);
+    setTickerAiBrief(loadAiCache<AiTickerNewsBriefResponse>(`ticker-brief:${code}`)?.data ?? null);
     setTickerAiError(null);
     try {
       const resp = await fetch(`/api/news/ticker/${encodeURIComponent(code)}${force ? '?force=1' : ''}`, {
@@ -149,10 +152,9 @@ export const NewsIntelligenceView: React.FC<NewsIntelligenceViewProps> = ({
     setTickerAiError(null);
     try {
       const matched = stockLookup[code];
-      const resp = await fetch('/api/ai/ticker-news-brief', {
+      const brief = await fetchProtectedJson<AiTickerNewsBriefResponse>('/api/ai/ticker-news-brief', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           ticker: code,
           regime,
           stockMetrics: matched
@@ -169,14 +171,10 @@ export const NewsIntelligenceView: React.FC<NewsIntelligenceViewProps> = ({
                 riskFlags: matched.riskFlags,
               }
             : undefined,
-        }),
+        },
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || `Không thể chạy AI cho mã ${code}.`);
-      }
-      const brief = data as AiTickerNewsBriefResponse;
       setTickerAiBrief(brief);
+      saveAiCache(`ticker-brief:${code}`, brief);
       onRecordTickerNewsDelta(brief.ticker, brief.newsScoreDelta, tickerNews?.newsCount ?? 1);
     } catch (err) {
       setTickerAiError(
@@ -260,16 +258,12 @@ export const NewsIntelligenceView: React.FC<NewsIntelligenceViewProps> = ({
         })),
       };
 
-      const resp = await fetch('/api/ai/news-strategy', {
+      const data = await fetchProtectedJson<AiNewsStrategyResponse>('/api/ai/news-strategy', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: payload,
       });
-      const data = await resp.json();
-      if (!resp.ok) {
-        throw new Error(data.error || 'Không thể chạy AI phân tích tin tức lúc này.');
-      }
-      setAiResult(data as AiNewsStrategyResponse);
+      setAiResult(data);
+      saveAiCache('news-strategy', data);
     } catch (err) {
       setAiError(
         err instanceof Error ? err.message : 'Lỗi kết nối khi phân tích tin tức bằng AI.'

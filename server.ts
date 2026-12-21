@@ -55,6 +55,10 @@ async function startServer() {
 
       const webResponse = await handleApiRequest(webRequest, {
         GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+        ALLOWED_AI_EMAILS: process.env.ALLOWED_AI_EMAILS,
+        FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID,
+        TELEGRAM_BOT_TOKEN: process.env.TELEGRAM_BOT_TOKEN,
+        TELEGRAM_CHAT_ID: process.env.TELEGRAM_CHAT_ID,
       });
 
       res.status(webResponse.status);

@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
   Check,
+  Clock,
   Copy,
   Eye,
   EyeOff,
@@ -21,6 +22,7 @@ import type {
   VnIndexSession,
   WealthAsset,
 } from '../types';
+import { fetchProtectedJson } from '../utils/aiClient';
 import { formatVnd } from '../utils/vnMarketMath';
 
 interface UserGuideTelegramViewProps {
@@ -185,6 +187,38 @@ export function UserGuideTelegramView({
     null
   );
   const [copiedCron, setCopiedCron] = useState(false);
+  const [cronStatus, setCronStatus] = useState<{
+    cronConfigured: boolean;
+    hasBotSecret: boolean;
+    hasChatSecret: boolean;
+    aiAllowlistActive: boolean;
+    schedules: string[];
+  } | null>(null);
+  const [cronTesting, setCronTesting] = useState(false);
+  const [cronTestMsg, setCronTestMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
+
+  useEffect(() => {
+    if (subTab !== 'telegram') return;
+    let active = true;
+    fetchProtectedJson<{
+      cronConfigured: boolean;
+      hasBotSecret: boolean;
+      hasChatSecret: boolean;
+      aiAllowlistActive: boolean;
+      schedules: string[];
+    }>('/api/telegram/cron-status', { method: 'GET' })
+      .then((res) => {
+        if (active) setCronStatus(res);
+      })
+      .catch(() => {
+        // User may not be signed in yet
+      });
+    return () => {
+      active = false;
+    };
+  }, [subTab]);
 
   const defaultReportText = useMemo(() => {
     const latestSession =
@@ -272,20 +306,13 @@ export function UserGuideTelegramView({
     setFeedback(null);
     setDetectedChats([]);
     try {
-      const resp = await fetch('/api/telegram/detect-chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ botToken: cleanToken }),
-      });
-      const data = (await resp.json()) as {
+      const data = await fetchProtectedJson<{
         chats?: DetectedChat[];
         hint?: string;
-        error?: string;
-      };
-      if (!resp.ok) {
-        setFeedback({ kind: 'error', text: data.error || 'Không dò được Chat ID.' });
-        return;
-      }
+      }>('/api/telegram/detect-chat', {
+        method: 'POST',
+        body: { botToken: cleanToken },
+      });
       const list = data.chats || [];
       setDetectedChats(list);
       if (list.length === 0) {
@@ -302,10 +329,10 @@ export function UserGuideTelegramView({
           text: `Đã tìm thấy ${list.length} cuộc trò chuyện và tự điền Chat ID: ${list[0].chatId} (${list[0].label}).`,
         });
       }
-    } catch {
+    } catch (err) {
       setFeedback({
         kind: 'error',
-        text: 'Lỗi kết nối mạng khi dò Chat ID. Vui lòng thử lại.',
+        text: err instanceof Error ? err.message : 'Lỗi kết nối mạng khi dò Chat ID. Vui lòng thử lại.',
       });
     } finally {
       setDetecting(false);
@@ -331,20 +358,14 @@ export function UserGuideTelegramView({
     setSendingType(kind);
     setFeedback(null);
     try {
-      const resp = await fetch('/api/telegram/send', {
+      await fetchProtectedJson<{ ok?: boolean }>('/api/telegram/send', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           botToken: cleanToken,
           chatId: cleanChatId,
           message,
-        }),
+        },
       });
-      const data = (await resp.json()) as { ok?: boolean; error?: string };
-      if (!resp.ok || !data.ok) {
-        setFeedback({ kind: 'error', text: data.error || 'Không gửi được tin nhắn sang Telegram.' });
-        return;
-      }
       // Save working credentials locally so user doesn't have to re-enter next time
       try {
         window.localStorage.setItem(
@@ -361,10 +382,38 @@ export function UserGuideTelegramView({
             ? 'Đã gửi tin kiểm tra thành công! Hãy mở ứng dụng Telegram để xem tin nhắn vừa nhận.'
             : 'Đã gửi bản tin Thị trường & Danh mục sang Telegram thành công!',
       });
-    } catch {
-      setFeedback({ kind: 'error', text: 'Lỗi kết nối khi gửi tin nhắn sang Telegram.' });
+    } catch (err) {
+      setFeedback({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Lỗi kết nối khi gửi tin nhắn sang Telegram.',
+      });
     } finally {
       setSendingType(null);
+    }
+  };
+
+  const handleRunCronTest = async (slot: 'PRE_MARKET' | 'POST_MARKET') => {
+    setCronTesting(true);
+    setCronTestMsg(null);
+    try {
+      await fetchProtectedJson<{ ok: boolean }>('/api/telegram/run-cron-test', {
+        method: 'POST',
+        body: { slot },
+      });
+      setCronTestMsg({
+        kind: 'success',
+        text:
+          slot === 'PRE_MARKET'
+            ? 'Đã bắn thử Bản tin Trước phiên (08:35) từ Cloudflare Secrets về Telegram thành công!'
+            : 'Đã bắn thử Bản tin Sau phiên (15:15) từ Cloudflare Secrets về Telegram thành công!',
+      });
+    } catch (err) {
+      setCronTestMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Không thể chạy thử Cron Telegram lúc này.',
+      });
+    } finally {
+      setCronTesting(false);
     }
   };
 
@@ -837,39 +886,126 @@ export function UserGuideTelegramView({
             </div>
           </section>
 
-          {/* 3. Optional Automated Daily 15:30 Schedule via GitHub Actions */}
+          {/* 3. Built-in Cloudflare Workers Cron Triggers & Security Secrets */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  3. Tự động nhắc lịch cuối phiên 15:30 hằng ngày (Miễn phí với GitHub Actions)
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-[var(--vsd-accent)]" />
+                  3. Tự động gửi 2 khung giờ 08:35 &amp; 15:15 ngay trên Cloudflare Workers
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Vào kho GitHub của bạn → <strong>Settings → Secrets and variables → Actions</strong> → thêm 2 khóa <code className="font-mono">TELEGRAM_BOT_TOKEN</code> và <code className="font-mono">TELEGRAM_CHAT_ID</code>, sau đó tạo file workflow bên dưới.
+                  Hệ thống đã gắn sẵn lịch Cron Trigger (Thứ 2 – Thứ 6 giờ VN). Bạn chỉ cần thêm 2 biến bí mật trên Cloudflare Workers để nhận báo cáo tự động ngay cả khi tắt máy.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void handleCopyCron()}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto transition-colors"
-              >
-                {copiedCron ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-600" />
-                    Đã sao chép YAML
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5" />
-                    Sao chép cấu hình mẫu
-                  </>
-                )}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleRunCronTest('PRE_MARKET')}
+                  disabled={cronTesting}
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap"
+                >
+                  Chạy thử bản 08:35
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleRunCronTest('POST_MARKET')}
+                  disabled={cronTesting}
+                  className="px-3 py-1.5 rounded-lg bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)] text-xs font-medium hover:opacity-90 disabled:opacity-50 transition-opacity whitespace-nowrap"
+                >
+                  {cronTesting ? 'Đang gửi...' : 'Chạy thử bản 15:15'}
+                </button>
+              </div>
             </div>
 
-            <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-[11px] font-mono overflow-x-auto leading-relaxed">
-              {GITHUB_ACTIONS_CRON_SNIPPET}
-            </pre>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5 space-y-1">
+                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  TELEGRAM_BOT_TOKEN
+                </div>
+                <div className="text-slate-600 dark:text-slate-400">
+                  Secret chứa mã Bot từ @BotFather.{' '}
+                  {cronStatus && (
+                    <strong className={cronStatus.hasBotSecret ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                      {cronStatus.hasBotSecret ? 'Đã cấu hình' : 'Chưa cài đặt'}
+                    </strong>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5 space-y-1">
+                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  TELEGRAM_CHAT_ID
+                </div>
+                <div className="text-slate-600 dark:text-slate-400">
+                  Secret chứa Chat ID của bạn/nhóm.{' '}
+                  {cronStatus && (
+                    <strong className={cronStatus.hasChatSecret ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}>
+                      {cronStatus.hasChatSecret ? 'Đã cấu hình' : 'Chưa cài đặt'}
+                    </strong>
+                  )}
+                </div>
+              </div>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 p-3.5 space-y-1">
+                <div className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                  ALLOWED_AI_EMAILS <span className="font-sans font-normal text-slate-500">(Tùy chọn)</span>
+                </div>
+                <div className="text-slate-600 dark:text-slate-400">
+                  Điền Gmail của bạn (cách nhau dấu phẩy) nếu chỉ muốn riêng bạn dùng được AI.{' '}
+                  {cronStatus && (
+                    <strong className="text-slate-800 dark:text-slate-200">
+                      {cronStatus.aiAllowlistActive ? 'Đang khóa theo danh sách' : 'Mở cho tài khoản đã đăng nhập'}
+                    </strong>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              <strong>Cách cài đặt (1 phút):</strong> Vào Cloudflare Dashboard → <strong>Workers &amp; Pages → vietstock-desk → Settings → Variables and Secrets → Add</strong> → chọn loại <strong>Secret</strong>, nhập tên và giá trị các biến trên rồi bấm <strong>Save</strong>.
+            </div>
+
+            {cronTestMsg && (
+              <div
+                role="status"
+                className={`rounded-lg border px-3.5 py-2.5 text-xs ${
+                  cronTestMsg.kind === 'success'
+                    ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                    : 'border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                {cronTestMsg.text}
+              </div>
+            )}
+
+            <details className="pt-2 border-t border-slate-200 dark:border-slate-800">
+              <summary className="text-xs font-medium text-slate-600 dark:text-slate-400 cursor-pointer hover:text-slate-900 dark:hover:text-slate-100">
+                Phương án dự phòng: Cấu hình lịch nhắc bằng GitHub Actions YAML
+              </summary>
+              <div className="mt-3 space-y-2">
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyCron()}
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    {copiedCron ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        Đã sao chép YAML
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        Sao chép cấu hình mẫu
+                      </>
+                    )}
+                  </button>
+                </div>
+                <pre className="p-4 rounded-lg bg-slate-950 text-slate-100 text-[11px] font-mono overflow-x-auto leading-relaxed">
+                  {GITHUB_ACTIONS_CRON_SNIPPET}
+                </pre>
+              </div>
+            </details>
           </section>
         </div>
       )}

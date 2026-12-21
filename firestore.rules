@@ -80,6 +80,28 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint 1b: UserAppearanceSettings
+    function isValidAppearanceSettings(data) {
+      return data.keys().hasAll([
+        'ownerId', 'themeMode', 'accent', 'fontFamily', 'fontScale',
+        'density', 'wideLayout', 'sidebarCollapsed', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'themeMode', 'accent', 'fontFamily', 'fontScale',
+        'density', 'wideLayout', 'sidebarCollapsed', 'createdAt', 'updatedAt'
+      ]) &&
+      isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+      data.themeMode is string && data.themeMode in ['light', 'dark', 'system'] &&
+      data.accent is string && data.accent in ['slate', 'emerald', 'blue', 'amber'] &&
+      data.fontFamily is string && data.fontFamily in ['default', 'be-vietnam', 'manrope', 'editorial'] &&
+      data.fontScale is string && data.fontScale in ['sm', 'md', 'lg', 'xl'] &&
+      data.density is string && data.density in ['compact', 'comfortable', 'spacious'] &&
+      data.wideLayout is bool &&
+      data.sidebarCollapsed is bool &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
     // Validation Blueprint 2: PortfolioPosition
     function isValidPortfolioPosition(data) {
       return data.keys().hasAll([
@@ -187,28 +209,42 @@ service cloud.firestore {
       data.updatedAt is timestamp;
     }
 
-    // Collection 1: User Risk & Scoring Settings
+    // Collection 1: User Risk & Scoring Settings + Appearance Preferences
     match /users/{userId}/settings/{settingId} {
       allow get: if isOwnerPath(userId) && isValidId(userId) && isValidId(settingId) && (resource == null || existing().ownerId == request.auth.uid);
       allow list: if isOwnerPath(userId) && existing().ownerId == request.auth.uid;
-      allow create: if isOwnerPath(userId) && isValidId(userId) && settingId == 'profile' &&
-        isValidUserRiskSettings(incoming()) &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time;
-      allow update: if isOwnerPath(userId) && isValidId(userId) && settingId == 'profile' &&
-        isValidUserRiskSettings(incoming()) &&
+      allow create: if isOwnerPath(userId) && isValidId(userId) && (
+        (settingId == 'profile' &&
+          isValidUserRiskSettings(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time) ||
+        (settingId == 'appearance' &&
+          isValidAppearanceSettings(incoming()) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time)
+      );
+      allow update: if isOwnerPath(userId) && isValidId(userId) &&
         existing().ownerId == request.auth.uid &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'cashNav', 'marginLimit', 'marginInterestRate',
-          'buyFeeRate', 'sellFeeRate', 'sellTaxRate',
-          'callMarginThreshold', 'forceSellThreshold',
-          'maxSingleStockPct', 'maxSectorPct',
-          'weightMacro', 'weightSector', 'weightFundamental', 'weightTechnical',
-          'updatedAt'
-        ]);
+        incoming().updatedAt == request.time && (
+        (settingId == 'profile' &&
+          isValidUserRiskSettings(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'cashNav', 'marginLimit', 'marginInterestRate',
+            'buyFeeRate', 'sellFeeRate', 'sellTaxRate',
+            'callMarginThreshold', 'forceSellThreshold',
+            'maxSingleStockPct', 'maxSectorPct',
+            'weightMacro', 'weightSector', 'weightFundamental', 'weightTechnical',
+            'updatedAt'
+          ])) ||
+        (settingId == 'appearance' &&
+          isValidAppearanceSettings(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'themeMode', 'accent', 'fontFamily', 'fontScale',
+            'density', 'wideLayout', 'sidebarCollapsed', 'updatedAt'
+          ]))
+      );
       allow delete: if false;
     }
 

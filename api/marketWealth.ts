@@ -87,6 +87,18 @@ export interface LiveSectorPatch {
   waveStage: 'Tích lũy' | 'Dẫn dắt' | 'Mở rộng' | 'Phân phối';
 }
 
+export interface LiveFundamentalPatch {
+  pe?: number;
+  pb?: number;
+  roe?: number;
+}
+
+export interface LiveForeignSession {
+  date: string;
+  isoDate: string;
+  foreignNetBil: number;
+}
+
 export interface LiveMarketPayload {
   fetchedAt: string;
   latestTradingDate: string;
@@ -98,6 +110,8 @@ export interface LiveMarketPayload {
   stocks: Record<string, LiveStockPatch>;
   sectors: LiveSectorPatch[];
   macroPatches: Record<string, LiveMacroPatch>;
+  fundamentalPatches: Record<string, LiveFundamentalPatch>;
+  foreignSessions: LiveForeignSession[];
 }
 
 export interface VndirectSymbolInfo {
@@ -358,6 +372,133 @@ async function fetchUsdVndRate(): Promise<number | null> {
   return typeof rate === 'number' && rate > 15000 && rate < 40000 ? Math.round(rate) : null;
 }
 
+async function fetchVndirectRatios(
+  tickers: string[]
+): Promise<Record<string, LiveFundamentalPatch>> {
+  const out: Record<string, LiveFundamentalPatch> = {};
+  if (tickers.length === 0) return out;
+  const codeList = tickers.join(',');
+  const ratioCodes = 'PRICE_TO_EARNINGS,PRICE_TO_BOOK,ROAE_TR_AVG5Q';
+  const url = `https://finfo-api.vndirect.com.vn/v4/ratios/latest?filter=ratioCode:${ratioCodes}&where=code:${codeList}&size=120`;
+  const resp = await fetchJsonWithTimeout<{
+    data?: Array<{ code?: string; ratioCode?: string; value?: number }>;
+  }>(url, 4500);
+  if (!resp || !Array.isArray(resp.data)) return out;
+  for (const row of resp.data) {
+    const ticker = String(row.code || '').toUpperCase().trim();
+    const val = Number(row.value);
+    if (!ticker || !Number.isFinite(val) || val <= 0) continue;
+    if (!out[ticker]) out[ticker] = {};
+    if (row.ratioCode === 'PRICE_TO_EARNINGS' && val < 200) {
+      out[ticker].pe = Number(val.toFixed(1));
+    } else if (row.ratioCode === 'PRICE_TO_BOOK' && val < 30) {
+      out[ticker].pb = Number(val.toFixed(2));
+    } else if (row.ratioCode === 'ROAE_TR_AVG5Q' && val < 2) {
+      // VNDirect returns decimal ratio (e.g. 0.215 = 21.5%)
+      out[ticker].roe = Number((val * 100).toFixed(1));
+    } else if (row.ratioCode === 'ROAE_TR_AVG5Q' && val >= 2 && val < 120) {
+      out[ticker].roe = Number(val.toFixed(1));
+    }
+  }
+  return out;
+}
+
+async function fetchVndirectForeignFlow(): Promise<LiveForeignSession[]> {
+  const url =
+    'https://finfo-api.vndirect.com.vn/v4/foreigns?sort=tradingDate:desc&size=10&q=code:VNINDEX';
+  const resp = await fetchJsonWithTimeout<{
+    data?: Array<{ tradingDate?: string; netVal?: number }>;
+  }>(url, 4500);
+  if (!resp || !Array.isArray(resp.data) || resp.data.length === 0) return [];
+  const rows: LiveForeignSession[] = [];
+  for (const item of resp.data) {
+    const iso = String(item.tradingDate || '').slice(0, 10);
+    const netVal = Number(item.netVal);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !Number.isFinite(netVal)) continue;
+    const [, mm, dd] = iso.split('-');
+    rows.push({
+      date: `${dd}/${mm}`,
+      isoDate: iso,
+      foreignNetBil: Math.round(netVal / 1_000_000_000),
+    });
+  }
+  return rows.reverse();
+}
+
+export interface BatchCustomQuote {
+  ticker: string;
+  name: string;
+  exchange: string;
+  price: number;
+  refPrice: number;
+  changePct: number;
+  aboveMa20: boolean;
+  aboveMa50: boolean;
+  pivotPrice: number;
+  stopLossRef: number;
+  volRatio20d: number;
+  lastDate: string;
+}
+
+export async function fetchBatchTickerQuotes(
+  rawTickers: string
+): Promise<Record<string, BatchCustomQuote>> {
+  const uniqueTickers = Array.from(
+    new Set(
+      rawTickers
+        .split(',')
+        .map((t) => t.trim().toUpperCase())
+        .filter((t) => /^[A-Z0-9]{2,10}$/.test(t))
+    )
+  ).slice(0, 15);
+
+  const out: Record<string, BatchCustomQuote> = {};
+  if (uniqueTickers.length === 0) return out;
+
+  const results = await Promise.all(
+    uniqueTickers.map(async (ticker) => {
+      const [hist, info] = await Promise.all([
+        fetchVndirectHistory(ticker, 90),
+        fetchVndirectSymbolInfo(ticker),
+      ]);
+      if (!hist || !hist.c || !hist.t || hist.c.length < 2) return null;
+      const closes = hist.c;
+      const highs = hist.h ?? closes;
+      const lows = hist.l ?? closes;
+      const vols = hist.v ?? [];
+      const n = closes.length;
+      const lastK = closes[n - 1];
+      const prevK = closes[n - 2];
+      const ma20 = avg(closes.slice(-20));
+      const ma50 = avg(closes.slice(-50));
+      const avgVol20 = avg(vols.slice(-20));
+      const latestVol = vols[n - 1] || 0;
+      const high20K = Math.max(...highs.slice(-20));
+      const low10K = Math.min(...lows.slice(-10));
+      const rawStopK = Math.max(low10K * 0.99, lastK * 0.93);
+      return {
+        ticker,
+        name: info?.name || ticker,
+        exchange: info?.exchange || 'HOSE',
+        price: roundToStep(lastK * 1000),
+        refPrice: roundToStep(prevK * 1000),
+        changePct: prevK > 0 ? Number((((lastK - prevK) / prevK) * 100).toFixed(2)) : 0,
+        aboveMa20: lastK >= ma20,
+        aboveMa50: lastK >= ma50,
+        pivotPrice: roundToStep(high20K * 1000),
+        stopLossRef: roundToStep(Math.min(rawStopK, lastK * 0.965) * 1000),
+        volRatio20d: avgVol20 > 0 ? Number((latestVol / avgVol20).toFixed(2)) : 1,
+        lastDate: formatIsoDate(hist.t[n - 1]),
+      } satisfies BatchCustomQuote;
+    })
+  );
+
+  for (const r of results) {
+    if (r) out[r.ticker] = r;
+  }
+  return out;
+}
+
 async function buildLiveMarketSnapshot(): Promise<LiveMarketPayload> {
   const sources = new Set<string>();
   const nowVnTime = new Date().toLocaleTimeString('vi-VN', {
@@ -366,15 +507,20 @@ async function buildLiveMarketSnapshot(): Promise<LiveMarketPayload> {
     timeZone: 'Asia/Ho_Chi_Minh',
   });
 
-  const [vnIndexRaw, vn30Raw, usdVnd, dxySeries, us10ySeries] = await Promise.all([
-    fetchVndirectHistory('VNINDEX', 120),
-    fetchVndirectHistory('VN30', 120),
-    fetchUsdVndRate(),
-    fetchYahooMacroSeries('DX-Y.NYB'),
-    fetchYahooMacroSeries('^TNX'),
-  ]);
+  const [vnIndexRaw, vn30Raw, usdVnd, dxySeries, us10ySeries, fundamentalPatches, foreignSessions] =
+    await Promise.all([
+      fetchVndirectHistory('VNINDEX', 120),
+      fetchVndirectHistory('VN30', 120),
+      fetchUsdVndRate(),
+      fetchYahooMacroSeries('DX-Y.NYB'),
+      fetchYahooMacroSeries('^TNX'),
+      fetchVndirectRatios(TRACKED_TICKERS.map((t) => t.ticker)),
+      fetchVndirectForeignFlow(),
+    ]);
 
   if (vnIndexRaw) sources.add('VNDirect DChart (HOSE/HNX/UPCoM)');
+  if (Object.keys(fundamentalPatches).length > 0) sources.add('VNDirect Finfo Ratios (P/E, P/B, ROE)');
+  if (foreignSessions.length > 0) sources.add('VNDirect Khối ngoại HOSE (Live)');
   if (usdVnd) sources.add('Open ExchangeRate API (USD/VND)');
   if (dxySeries || us10ySeries) sources.add('Yahoo Finance (DXY / US10Y)');
 
@@ -665,6 +811,8 @@ async function buildLiveMarketSnapshot(): Promise<LiveMarketPayload> {
     stocks,
     sectors,
     macroPatches,
+    fundamentalPatches,
+    foreignSessions,
   };
 }
 

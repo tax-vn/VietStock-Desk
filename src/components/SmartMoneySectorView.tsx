@@ -10,24 +10,27 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { SMART_MONEY_SESSIONS } from '../data/vnMarketData';
-import type { SectorRsRecord } from '../types';
+import type { SectorRsRecord, SmartMoneySession } from '../types';
 import { formatSignedPct } from '../utils/vnMarketMath';
 
 interface SmartMoneySectorViewProps {
   sectorRankings: SectorRsRecord[];
+  smartMoneySessions: SmartMoneySession[];
+  hasLiveForeignFlow: boolean;
   onSelectSectorFilter: (sector: string) => void;
   onSelectStockDetail: (ticker: string) => void;
 }
 
 export function SmartMoneySectorView({
   sectorRankings,
+  smartMoneySessions,
+  hasLiveForeignFlow,
   onSelectSectorFilter,
   onSelectStockDetail,
 }: SmartMoneySectorViewProps) {
   const [windowDays, setWindowDays] = useState<1 | 5 | 10>(5);
 
-  const slice = SMART_MONEY_SESSIONS.slice(-windowDays);
+  const slice = smartMoneySessions.slice(-windowDays);
   const sumForeign = slice.reduce((acc, s) => acc + s.foreignNetBil, 0);
   const sumProp = slice.reduce((acc, s) => acc + s.propNetBil, 0);
   const sumPutThrough = slice.reduce((acc, s) => acc + s.putThroughBil, 0);
@@ -40,7 +43,7 @@ export function SmartMoneySectorView({
             Dòng tiền Thông minh &amp; Sóng ngành
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-            Theo dõi đồng thuận Khối ngoại, Tự doanh CTCK, giao dịch thỏa thuận lớn và xếp hạng Sức mạnh Tương đối (RS) giữa các nhóm ngành dẫn dắt.
+            Theo dõi đồng thuận Khối ngoại{hasLiveForeignFlow ? ' (dữ liệu HOSE trực tuyến)' : ''}, Tự doanh CTCK, giao dịch thỏa thuận lớn và xếp hạng Sức mạnh Tương đối (RS) giữa các nhóm ngành dẫn dắt.
           </p>
         </div>
 
@@ -128,7 +131,7 @@ export function SmartMoneySectorView({
           </div>
           <div className="h-72 mt-4">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={SMART_MONEY_SESSIONS} margin={{ top: 10, right: 12, left: -8, bottom: 0 }}>
+              <BarChart data={smartMoneySessions} margin={{ top: 10, right: 12, left: -8, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#94a3b8" opacity={0.2} />
                 <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#64748b' }} />
                 <YAxis tick={{ fontSize: 11, fill: '#64748b' }} />
@@ -160,7 +163,7 @@ export function SmartMoneySectorView({
             </p>
           </div>
           <div className="divide-y divide-slate-100 dark:divide-slate-800/80 max-h-72 overflow-y-auto">
-            {[...SMART_MONEY_SESSIONS].reverse().slice(0, 6).map((s) => (
+            {[...smartMoneySessions].reverse().slice(0, 6).map((s) => (
               <div key={s.date} className="py-2.5 text-xs space-y-1">
                 <div className="flex items-center justify-between font-mono tabular-nums">
                   <span className="font-semibold text-slate-900 dark:text-slate-100">{s.date}</span>

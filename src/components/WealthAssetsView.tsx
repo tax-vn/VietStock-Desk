@@ -35,6 +35,7 @@ import type {
   MarketRegime,
   WealthAsset,
 } from '../types';
+import { fetchProtectedJson, loadAiCache, saveAiCache } from '../utils/aiClient';
 import { formatVnd } from '../utils/vnMarketMath';
 import {
   downloadWealthExcelTemplate,
@@ -204,12 +205,14 @@ export function WealthAssetsView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
 
-  // AI Analysis & Devil's Advocate state
+  // AI Analysis & Devil's Advocate state (hydrated from 24h local cache)
   const [aiMode, setAiMode] = useState<AiReviewMode>('CRITIQUE');
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [aiResult, setAiResult] = useState<AiWealthReviewResponse | null>(null);
+  const [aiResult, setAiResult] = useState<AiWealthReviewResponse | null>(
+    () => loadAiCache<AiWealthReviewResponse>('wealth-review')?.data ?? null
+  );
 
   // Compute enriched rows & totals
   const computed = useMemo(() => {
@@ -671,10 +674,9 @@ export function WealthAssetsView({
     setAiLoading(true);
     setAiError(null);
     try {
-      const res = await fetch('/api/ai/wealth-review', {
+      const data = await fetchProtectedJson<AiWealthReviewResponse>('/api/ai/wealth-review', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+        body: {
           mode: modeToUse,
           userQuestion: questionToUse,
           marketContext: {
@@ -717,16 +719,16 @@ export function WealthAssetsView({
             weightPct: r.weightPct,
             buyDate: r.asset.buyDate,
           })),
-        }),
+        },
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setAiError(data?.error || 'Không thể chạy phân tích AI lúc này.');
-        return;
-      }
-      setAiResult(data as AiWealthReviewResponse);
-    } catch {
-      setAiError('Mất kết nối tới máy chủ phân tích AI. Vui lòng thử lại.');
+      setAiResult(data);
+      saveAiCache('wealth-review', data);
+    } catch (err) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'Mất kết nối tới máy chủ phân tích AI. Vui lòng thử lại.'
+      );
     } finally {
       setAiLoading(false);
     }

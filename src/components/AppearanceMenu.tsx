@@ -22,6 +22,7 @@ import {
 
 interface AppearanceMenuProps {
   appearance: AppearanceSettings;
+  cloudSynced?: boolean;
   onUpdate: (patch: Partial<AppearanceSettings>) => void;
   onReset: () => void;
   open?: boolean;
@@ -68,6 +69,7 @@ const DENSITY_OPTIONS: { id: UiDensity; label: string }[] = [
 
 export function AppearanceMenu({
   appearance,
+  cloudSynced = false,
   onUpdate,
   onReset,
   open: controlledOpen,
@@ -147,7 +149,9 @@ export function AppearanceMenu({
                 Tùy chỉnh giao diện
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Áp dụng tức thì và tự động lưu trên trình duyệt
+                {cloudSynced
+                  ? 'Áp dụng tức thì · Đồng bộ theo tài khoản Google'
+                  : 'Áp dụng tức thì và tự động lưu trên trình duyệt'}
               </p>
             </div>
             <button
