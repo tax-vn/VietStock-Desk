@@ -23,6 +23,8 @@ interface AppearanceMenuProps {
   appearance: AppearanceSettings;
   onUpdate: (patch: Partial<AppearanceSettings>) => void;
   onReset: () => void;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
 }
 
 const THEME_OPTIONS: { id: ThemeMode; label: string; icon: typeof Sun }[] = [
@@ -51,8 +53,23 @@ const DENSITY_OPTIONS: { id: UiDensity; label: string }[] = [
   { id: 'spacious', label: 'Thoáng' },
 ];
 
-export function AppearanceMenu({ appearance, onUpdate, onReset }: AppearanceMenuProps) {
-  const [open, setOpen] = useState(false);
+export function AppearanceMenu({
+  appearance,
+  onUpdate,
+  onReset,
+  open: controlledOpen,
+  onOpenChange,
+}: AppearanceMenuProps) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) {
+      onOpenChange(resolved);
+    } else {
+      setInternalOpen(resolved);
+    }
+  };
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -97,11 +114,11 @@ export function AppearanceMenu({ appearance, onUpdate, onReset }: AppearanceMenu
         className={`px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vsd-accent)] ${
           open
             ? 'border-[var(--vsd-accent)] bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
-            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
         }`}
       >
         <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-        <span className="hidden sm:inline">Giao diện</span>
+        <span>Giao diện</span>
       </button>
 
       {open && (

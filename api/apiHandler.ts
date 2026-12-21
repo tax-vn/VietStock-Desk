@@ -1117,5 +1117,200 @@ export async function handleApiRequest(
     return handleTickerNewsBrief(request, env);
   }
 
+  // 11. POST /api/telegram/detect-chat
+  if (method === 'POST' && pathname === '/api/telegram/detect-chat') {
+    return handleTelegramDetectChat(request);
+  }
+
+  // 12. POST /api/telegram/send
+  if (method === 'POST' && pathname === '/api/telegram/send') {
+    return handleTelegramSend(request);
+  }
+
   return jsonResponse({ error: 'Không tìm thấy endpoint API yêu cầu.' }, 404);
+}
+
+const TELEGRAM_BOT_TOKEN_REGEX = /^\d{6,15}:[A-Za-z0-9_-]{30,60}$/;
+const TELEGRAM_CHAT_ID_REGEX = /^-?\d{4,20}$/;
+
+async function handleTelegramDetectChat(request: Request): Promise<Response> {
+  const parsedBody = await parseJsonBody<{ botToken?: string }>(request);
+  if (!parsedBody.ok) return parsedBody.response;
+
+  const botToken = String(parsedBody.data?.botToken || '').trim();
+  if (!TELEGRAM_BOT_TOKEN_REGEX.test(botToken)) {
+    return jsonResponse(
+      {
+        error:
+          'Bot Token không đúng định dạng (ví dụ: 123456789:AAH...). Hãy copy nguyên vẹn từ @BotFather.',
+      },
+      400
+    );
+  }
+
+  try {
+    const resp = await fetch(`https://api.telegram.org/bot${botToken}/getUpdates?limit=15`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(8000),
+    });
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      description?: string;
+      result?: Array<{
+        message?: {
+          chat?: {
+            id?: number;
+            type?: string;
+            title?: string;
+            username?: string;
+            first_name?: string;
+            last_name?: string;
+          };
+        };
+        channel_post?: {
+          chat?: {
+            id?: number;
+            type?: string;
+            title?: string;
+            username?: string;
+          };
+        };
+        my_chat_member?: {
+          chat?: {
+            id?: number;
+            type?: string;
+            title?: string;
+            username?: string;
+          };
+        };
+      }>;
+    };
+
+    if (!resp.ok || !data.ok) {
+      return jsonResponse(
+        {
+          error:
+            resp.status === 401
+              ? 'Bot Token không hợp lệ hoặc đã bị thu hồi trên Telegram.'
+              : `Telegram từ chối truy vấn (${data.description || 'Lỗi không xác định'}).`,
+        },
+        resp.status === 401 ? 401 : 400
+      );
+    }
+
+    const chatMap = new Map<
+      string,
+      { chatId: string; label: string; type: string }
+    >();
+
+    for (const upd of data.result || []) {
+      const chat =
+        upd.message?.chat || upd.channel_post?.chat || upd.my_chat_member?.chat;
+      if (!chat || chat.id === undefined) continue;
+      const idStr = String(chat.id);
+      if (chatMap.has(idStr)) continue;
+      const fullName = [
+        'first_name' in chat ? chat.first_name : '',
+        'last_name' in chat ? chat.last_name : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .trim();
+      const label =
+        chat.title ||
+        fullName ||
+        (chat.username ? `@${chat.username}` : `Chat ${idStr}`);
+      chatMap.set(idStr, {
+        chatId: idStr,
+        label,
+        type: chat.type || 'private',
+      });
+    }
+
+    const chats = Array.from(chatMap.values());
+    if (chats.length === 0) {
+      return jsonResponse({
+        chats: [],
+        hint: 'Chưa thấy tin nhắn nào gửi tới Bot. Hãy mở Bot trên Telegram, bấm nút Start (hoặc nhắn "hi") rồi thử dò lại.',
+      });
+    }
+
+    return jsonResponse({ chats });
+  } catch {
+    return jsonResponse(
+      { error: 'Không thể kết nối tới máy chủ Telegram lúc này. Vui lòng thử lại.' },
+      502
+    );
+  }
+}
+
+async function handleTelegramSend(request: Request): Promise<Response> {
+  const parsedBody = await parseJsonBody<{
+    botToken?: string;
+    chatId?: string;
+    message?: string;
+  }>(request);
+  if (!parsedBody.ok) return parsedBody.response;
+
+  const botToken = String(parsedBody.data?.botToken || '').trim();
+  const chatId = String(parsedBody.data?.chatId || '').trim();
+  const message = String(parsedBody.data?.message || '').trim().slice(0, 3800);
+
+  if (!TELEGRAM_BOT_TOKEN_REGEX.test(botToken)) {
+    return jsonResponse(
+      { error: 'Bot Token không đúng định dạng từ @BotFather.' },
+      400
+    );
+  }
+  if (!TELEGRAM_CHAT_ID_REGEX.test(chatId)) {
+    return jsonResponse(
+      { error: 'Chat ID không hợp lệ (chỉ gồm số, nhóm có thể bắt đầu bằng dấu -).' },
+      400
+    );
+  }
+  if (!message) {
+    return jsonResponse({ error: 'Nội dung tin nhắn không được để trống.' }, 400);
+  }
+
+  try {
+    const resp = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+        disable_web_page_preview: true,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      description?: string;
+      result?: { message_id?: number };
+    };
+
+    if (!resp.ok || !data.ok) {
+      const desc = data.description || 'Không gửi được tin nhắn';
+      let friendly = `Telegram báo lỗi: ${desc}`;
+      if (resp.status === 401) {
+        friendly = 'Sai Bot Token. Vui lòng kiểm tra lại chuỗi Token từ @BotFather.';
+      } else if (desc.toLowerCase().includes('chat not found') || desc.toLowerCase().includes('bot can\'t initiate')) {
+        friendly =
+          'Bot chưa gửi được tin cho Chat ID này. Hãy mở cuộc trò chuyện với Bot trên Telegram và nhấn nút Start trước.';
+      }
+      return jsonResponse({ error: friendly }, resp.status === 401 ? 401 : 400);
+    }
+
+    return jsonResponse({
+      ok: true,
+      messageId: data.result?.message_id ?? null,
+      sentAt: new Date().toISOString(),
+    });
+  } catch {
+    return jsonResponse(
+      { error: 'Không thể kết nối tới Telegram API lúc này. Vui lòng thử lại.' },
+      502
+    );
+  }
 }

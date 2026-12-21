@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  BookOpen,
   Briefcase,
   Cloud,
   FileSpreadsheet,
@@ -15,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  SlidersHorizontal,
   Wallet,
   X,
 } from 'lucide-react';
@@ -29,6 +31,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { ScreenerConfluenceView } from './components/ScreenerConfluenceView';
 import { SmartMoneySectorView } from './components/SmartMoneySectorView';
 import { SystemBlueprintView } from './components/SystemBlueprintView';
+import { UserGuideTelegramView } from './components/UserGuideTelegramView';
 import { WealthAssetsView } from './components/WealthAssetsView';
 import { useAppearanceSettings } from './hooks/useAppearanceSettings';
 import { useCloudDesk } from './hooks/useCloudDesk';
@@ -46,6 +49,7 @@ const NAV_ITEMS: { id: NavTab; label: string; breadcrumb: string; icon: typeof L
   { id: 'screener', label: 'Bộ lọc & Chấm điểm', breadcrumb: 'Phân hệ 4 · Lọc & Chấm điểm Hợp lưu', icon: Filter },
   { id: 'portfolio', label: 'Danh mục, Margin & Log', breadcrumb: 'Phân hệ 5 · Danh mục, Margin & Nhật ký', icon: Briefcase },
   { id: 'wealth', label: 'Tổng Tài sản & AI', breadcrumb: 'Quản lý Tổng Tài sản (VPS/SSI/ZaloPay/TCBS/Vàng) & Phản biện AI', icon: Wallet },
+  { id: 'guide', label: 'Hướng dẫn & Telegram', breadcrumb: 'Hướng dẫn sử dụng & Kết nối Telegram Bot', icon: BookOpen },
   { id: 'blueprint', label: 'Kiến trúc & Nguồn dữ liệu', breadcrumb: 'Kiến trúc Hệ thống & Lộ trình 3 Giai đoạn', icon: Layers },
 ];
 
@@ -63,6 +67,7 @@ export default function App() {
   >({});
 
   const { appearance, updateAppearance, resetAppearance } = useAppearanceSettings();
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [screenerSector, setScreenerSector] = useState<string>('ALL');
@@ -300,6 +305,18 @@ export default function App() {
                 <PanelLeftClose className="w-3.5 h-3.5" />
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                setAppearanceOpen(true);
+              }}
+              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+              <span>Tùy chỉnh giao diện</span>
+            </button>
           </div>
         </div>
       </aside>
@@ -334,6 +351,8 @@ export default function App() {
               appearance={appearance}
               onUpdate={updateAppearance}
               onReset={resetAppearance}
+              open={appearanceOpen}
+              onOpenChange={setAppearanceOpen}
             />
 
             {desk.user ? (
@@ -507,6 +526,19 @@ export default function App() {
                 onUpdateAsset={desk.updateAsset}
                 onDeleteAsset={desk.deleteAsset}
                 onImportAssets={desk.importAssetsBatch}
+              />
+            )}
+
+            {activeTab === 'guide' && (
+              <UserGuideTelegramView
+                regime={regime}
+                latestTradingDate={liveMarket.latestTradingDate}
+                vnIndexSessions={liveMarket.vnIndexSessions}
+                scoredStocks={scoredStocks}
+                positions={desk.positions}
+                assets={desk.assets}
+                onNavigate={setActiveTab}
+                onOpenAppearance={() => setAppearanceOpen(true)}
               />
             )}
 

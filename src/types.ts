@@ -14,6 +14,7 @@ export type NavTab =
   | 'screener'
   | 'portfolio'
   | 'wealth'
+  | 'guide'
   | 'blueprint';
 
 export interface MacroIndicator {
