@@ -16,12 +16,12 @@ async function startServer() {
   app.disable('x-powered-by');
   const httpServer = http.createServer(app);
 
-  // Read raw text body up to 64KB for /api routes and forward to shared Web-Standards handler
-  app.use('/api', express.text({ type: '*/*', limit: '64kb' }));
+  // Read raw text body up to 128KB for /api routes and forward to shared Web-Standards handler
+  app.use('/api', express.text({ type: '*/*', limit: '128kb' }));
 
   app.use('/api', (err: unknown, _req: ExpressRequest, res: ExpressResponse, next: NextFunction) => {
     if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.too.large') {
-      res.status(413).json({ error: 'Dữ liệu gửi lên vượt quá giới hạn 64KB.' });
+      res.status(413).json({ error: 'Dữ liệu gửi lên vượt quá giới hạn 128KB.' });
       return;
     }
     next(err);

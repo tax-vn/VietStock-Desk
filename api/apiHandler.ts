@@ -2,7 +2,7 @@
 // Runs identically on both Node.js (server.ts) and Cloudflare Workers (worker.ts)
 
 import { GoogleGenAI } from '@google/genai';
-import { enforceAndConsumeAiQuota } from './aiQuotaGuard.ts';
+import { enforceAndConsumeAiQuota, isPrimaryAdminEmail } from './aiQuotaGuard.ts';
 import { verifyFirebaseCaller, type AuthGuardEnv } from './authGuard.ts';
 import {
   buildWealthPricesPayload,
@@ -25,7 +25,7 @@ export interface ApiRuntimeEnv extends AuthGuardEnv, TelegramCronEnv {
   GEMINI_API_KEY?: string;
 }
 
-const MAX_JSON_BODY_BYTES = 64 * 1024;
+const MAX_JSON_BODY_BYTES = 128 * 1024;
 
 function jsonResponse(
   data: unknown,
@@ -48,7 +48,7 @@ async function parseJsonBody<T>(
   if (contentLength && Number(contentLength) > MAX_JSON_BODY_BYTES) {
     return {
       ok: false,
-      response: jsonResponse({ error: 'Dữ liệu gửi lên vượt quá giới hạn 64KB.' }, 413),
+      response: jsonResponse({ error: 'Dữ liệu gửi lên vượt quá giới hạn 128KB.' }, 413),
     };
   }
   try {
@@ -57,7 +57,7 @@ async function parseJsonBody<T>(
     if (byteLength > MAX_JSON_BODY_BYTES) {
       return {
         ok: false,
-        response: jsonResponse({ error: 'Dữ liệu gửi lên vượt quá giới hạn 64KB.' }, 413),
+        response: jsonResponse({ error: 'Dữ liệu gửi lên vượt quá giới hạn 128KB.' }, 413),
       };
     }
     if (!rawText.trim()) {
@@ -628,7 +628,7 @@ async function handleScreenerAdvisor(request: Request, env: ApiRuntimeEnv): Prom
   const userPrompt =
     typeof body.userPrompt === 'string' ? body.userPrompt.trim().slice(0, 400) : '';
 
-  const sanitizedStocks = body.stocks.slice(0, 40).map((s) => ({
+  const sanitizedStocks = body.stocks.slice(0, 50).map((s) => ({
     ticker: String(s.ticker || '').toUpperCase().slice(0, 10),
     name: String(s.name || '').slice(0, 80),
     exchange: String(s.exchange || 'HOSE').slice(0, 10),
@@ -815,7 +815,7 @@ async function handleNewsStrategy(request: Request, env: ApiRuntimeEnv): Promise
     tickers: a.tickers,
   }));
 
-  const sanitizedStocks = body.stocks.slice(0, 30).map((s) => ({
+  const sanitizedStocks = body.stocks.slice(0, 45).map((s) => ({
     ticker: String(s.ticker || '').toUpperCase().slice(0, 10),
     name: String(s.name || '').slice(0, 70),
     sector: String(s.sector || '').slice(0, 40),
@@ -1261,6 +1261,12 @@ export async function handleApiRequest(
     }
 
     if (method === 'POST' && pathname === '/api/telegram/run-cron-test') {
+      if (!isPrimaryAdminEmail(authResult.caller.email)) {
+        return jsonResponse(
+          { error: 'Chỉ tài khoản quản trị chính mới được phép chạy thử bản tin tự động hệ thống.' },
+          403
+        );
+      }
       const parsedBody = await parseJsonBody<{ slot?: 'PRE_MARKET' | 'POST_MARKET' }>(request);
       if (!parsedBody.ok) return parsedBody.response;
       const slot = parsedBody.data?.slot === 'PRE_MARKET' ? 'PRE_MARKET' : 'POST_MARKET';
