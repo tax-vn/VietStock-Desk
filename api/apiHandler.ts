@@ -85,6 +85,66 @@ const WEALTH_REVIEW_SCHEMA = {
     overallAssessment: { type: 'string' },
     riskLevel: { type: 'string', enum: ['THAP', 'TRUNG_BINH', 'CAO', 'RAT_CAO'] },
     diversificationScore: { type: 'number' },
+    portfolioStats: {
+      type: 'object',
+      properties: {
+        winnerCount: { type: 'number' },
+        loserCount: { type: 'number' },
+        maxConcentrationCode: { type: 'string' },
+        maxConcentrationPct: { type: 'number' },
+        deepLossAlertCount: { type: 'number' },
+        summaryNote: { type: 'string' },
+      },
+      required: [
+        'winnerCount',
+        'loserCount',
+        'maxConcentrationCode',
+        'maxConcentrationPct',
+        'deepLossAlertCount',
+        'summaryNote',
+      ],
+    },
+    assetActionPlans: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          code: { type: 'string' },
+          assetClass: { type: 'string' },
+          currentPnlPct: { type: 'number' },
+          weightPct: { type: 'number' },
+          stance: {
+            type: 'string',
+            enum: [
+              'MUA_THEM_TICH_LUY',
+              'TRUNG_BINH_GIA_CO_DIEU_KIEN',
+              'NAM_GIU_THEO_DOI',
+              'CHOT_LOI_TUNG_PHAN',
+              'CO_CAU_CAT_LO',
+            ],
+          },
+          actionLabel: { type: 'string' },
+          accumulateZone: { type: 'string' },
+          takeProfitZone: { type: 'string' },
+          stopLossOrCutZone: { type: 'string' },
+          positionSizingNote: { type: 'string' },
+          rationale: { type: 'string' },
+        },
+        required: [
+          'code',
+          'assetClass',
+          'currentPnlPct',
+          'weightPct',
+          'stance',
+          'actionLabel',
+          'accumulateZone',
+          'takeProfitZone',
+          'stopLossOrCutZone',
+          'positionSizingNote',
+          'rationale',
+        ],
+      },
+    },
     strengths: {
       type: 'array',
       items: { type: 'string' },
@@ -123,6 +183,8 @@ const WEALTH_REVIEW_SCHEMA = {
     'overallAssessment',
     'riskLevel',
     'diversificationScore',
+    'portfolioStats',
+    'assetActionPlans',
     'strengths',
     'critiques',
     'platformAndLiquidityNote',
@@ -340,6 +402,7 @@ async function handleWealthReview(request: Request, env: ApiRuntimeEnv): Promise
       pnlPct: number;
       weightPct: number;
       buyDate: string;
+      lotCount?: number;
     }>;
   }>(request);
 
@@ -357,14 +420,16 @@ async function handleWealthReview(request: Request, env: ApiRuntimeEnv): Promise
   }
 
   const mode =
-    body.mode === 'CRITIQUE' || body.mode === 'STRESS_TEST' ? body.mode : 'ANALYZE';
+    body.mode === 'CRITIQUE' || body.mode === 'STRESS_TEST' || body.mode === 'ACTION_PLAN'
+      ? body.mode
+      : 'ANALYZE';
   const userQuestion =
     typeof body.userQuestion === 'string' ? body.userQuestion.trim().slice(0, 400) : '';
   const sanitizedAssets = body.assets.slice(0, 60).map((a) => ({
     code: String(a.code || '').slice(0, 20),
     name: String(a.name || '').slice(0, 80),
     assetClass: String(a.assetClass || '').slice(0, 20),
-    platform: String(a.platform || '').slice(0, 20),
+    platform: String(a.platform || '').slice(0, 30),
     quantity: Number(a.quantity) || 0,
     unit: String(a.unit || '').slice(0, 10),
     avgBuyPrice: Math.round(Number(a.avgBuyPrice) || 0),
@@ -374,31 +439,42 @@ async function handleWealthReview(request: Request, env: ApiRuntimeEnv): Promise
     pnlPct: Number((Number(a.pnlPct) || 0).toFixed(2)),
     weightPct: Number((Number(a.weightPct) || 0).toFixed(2)),
     buyDate: String(a.buyDate || '').slice(0, 10),
+    lotCount: Math.max(1, Math.round(Number(a.lotCount) || 1)),
   }));
 
   const modeDirective =
-    mode === 'CRITIQUE'
-      ? 'CHẾ ĐỘ PHẢN BIỆN GAY GẮT (DEVIL’S ADVOCATE): Hãy đứng ở góc nhìn đối lập, nghi ngờ mọi giả định lạc quan của chủ tài khoản, chỉ thẳng những điểm mù, rủi ro tập trung, rủi ro thanh khoản/sàn lưu ký (VPS/SSI/ZaloPay/TCBS) và bẫy tâm lý đang tồn tại trong danh mục.'
-      : mode === 'STRESS_TEST'
-        ? 'CHẾ ĐỘ KIỂM TRA SỨC CHỊU ĐỰNG (STRESS TEST): Tập trung lượng hóa tác động của các cú sốc vĩ mô đặc thù Việt Nam (VN-Index giảm 15-20%, tỷ giá USD/VND tăng nóng, lãi suất tăng trở lại, chênh lệch mua-bán vàng SJC giãn rộng) lên tổng tài sản.'
-        : 'CHẾ ĐỘ PHÂN TÍCH TỔNG THỂ & PHẢN BIỆN CÂN BẰNG: Đánh giá toàn diện cấu trúc tổng tài sản (Cổ phiếu, Chứng chỉ quỹ, Vàng vật chất, Tiền mặt), phân bổ giữa các sàn lưu ký, đồng thời đưa ra các luận điểm phản biện sắc bén để nhà đầu tư rà soát kỷ luật vốn.';
+    mode === 'ACTION_PLAN'
+      ? 'CHẾ ĐỘ LẬP KỊCH BẢN HÀNH ĐỘNG & XỬ LÝ TỪNG MÃ: Tập trung tối đa vào việc lập thống kê định lượng và xây dựng kịch bản hành động cụ thể cho TỪNG MÃ đang nắm giữ (kịch bản thu mua/tích lũy/trung bình giá có điều kiện, vùng chốt lời từng phần, ngưỡng cắt lỗ hoặc cơ cấu giảm tỷ trọng khi hồi phục, kèm gợi ý tỷ trọng xử lý rõ ràng theo từng mức giá VNĐ thực tế).'
+      : mode === 'CRITIQUE'
+        ? 'CHẾ ĐỘ PHẢN BIỆN GAY GẮT (DEVIL’S ADVOCATE): Hãy đứng ở góc nhìn đối lập, nghi ngờ mọi giả định lạc quan của chủ tài khoản, chỉ thẳng những điểm mù, rủi ro tập trung, bẫy trung bình giá xuống mù quáng, rủi ro thanh khoản/sàn lưu ký (VPS/SSI/ZaloPay/TCBS) và đề xuất kịch bản xử lý kỷ luật cho từng mã.'
+        : mode === 'STRESS_TEST'
+          ? 'CHẾ ĐỘ KIỂM TRA SỨC CHỊU ĐỰNG (STRESS TEST): Tập trung lượng hóa tác động của các cú sốc vĩ mô đặc thù Việt Nam (VN-Index giảm 15-20%, tỷ giá USD/VND tăng nóng, lãi suất tăng trở lại, chênh lệch mua-bán vàng SJC giãn rộng) lên tổng tài sản và từng mã đang nắm giữ.'
+          : 'CHẾ ĐỘ PHÂN TÍCH TỔNG THỂ & KỊCH BẢN TÁI CÂN BẰNG: Đánh giá toàn diện cấu trúc tổng tài sản (Cổ phiếu, Chứng chỉ quỹ, Vàng vật chất, Tiền mặt), lập thống kê danh mục và gợi ý kịch bản hành động rõ ràng cho từng mã.';
 
-  const systemInstruction = `Bạn là Giám đốc Quản trị Rủi ro & Hoạch định Tài sản Cá nhân độc lập tại thị trường Việt Nam.
-Nhiệm vụ: Phân tích và phản biện khách quan toàn bộ danh mục tài sản của người dùng (gồm Cổ phiếu, Chứng chỉ quỹ mở/ETF tại VPS, SSI, ZaloPay, TCBS và Vàng vật chất).
+  const systemInstruction = `Bạn là Giám đốc Quản trị Rủi ro & Hoạch định Danh mục Đầu tư cá nhân chuyên sâu tại thị trường Việt Nam.
+Nhiệm vụ: Phân tích, thống kê số liệu thực tế và lập kịch bản quản trị vị thế (thu mua / tích lũy / nắm giữ / chốt lời từng phần / cơ cấu cắt lỗ) cho TOÀN BỘ danh mục tài sản của người dùng (gồm Cổ phiếu, Chứng chỉ quỹ mở/ETF tại VPS, SSI, ZaloPay, TCBS và Vàng vật chất).
 
 NGUYÊN TẮC BẮT BUỘC:
-1. Trả lời 100% bằng tiếng Việt chuyên nghiệp, sắc sảo, đi thẳng vào số liệu thực tế từ danh mục người dùng gửi lên.
-2. KHÔNG BAO GIỜ khuyến nghị mua hoặc bán một mã cổ phiếu/quỹ cụ thể nào và KHÔNG cam kết lợi nhuận. Chỉ đánh giá cấu trúc phân bổ tài sản, rủi ro tập trung, tương quan tài sản, rủi ro sàn lưu ký & thanh khoản (ví dụ: chu kỳ T+2.5 của cổ phiếu, thời gian rút tiền T+3..T+5 & phí bán ngắn hạn của chứng chỉ quỹ mở trên ZaloPay/TCBS/SSI, chênh lệch mua-bán của vàng vật chất SJC/nhẫn 9999), và đề xuất nguyên tắc tái cân bằng/quản trị rủi ro.
-3. Trong mảng "critiques", phải có ít nhất 3 luận điểm phản biện sắc bén dựa trên con số thật của danh mục (tỷ trọng %, khoản lãi/lỗ, nền tảng lưu giữ).
-4. Trong mảng "stressScenarios", ước lượng rõ tác động bằng % và số tiền VNĐ gần đúng lên tổng tài sản hiện có.
-5. Trả về đúng JSON hợp lệ theo schema được yêu cầu.`;
+1. Trả lời 100% bằng tiếng Việt sắc sảo, thực chiến, trích dẫn đúng số liệu thực tế (Giá TB, Giá TT, % Lãi/Lỗ, Tỷ trọng %) từ danh mục người dùng gửi lên.
+2. Trong "portfolioStats": thống kê chính xác số mã đang lãi (winnerCount), số mã đang lỗ (loserCount), mã chiếm tỷ trọng lớn nhất (maxConcentrationCode, maxConcentrationPct), số mã đang lỗ sâu >= 15% cần ưu tiên xử lý (deepLossAlertCount), và nhận xét thống kê ngắn gọn.
+3. Trong "assetActionPlans": BẮT BUỘC phải có 1 mục xử lý riêng cho MỖI MÃ trong mảng "chiTietTaiSan" (không bỏ sót mã nào, giữ đúng "code", "currentPnlPct", "weightPct"). Với mỗi mã hãy đưa ra kịch bản định lượng tham khảo cụ thể bằng vùng giá VNĐ dựa trên Giá TB và Giá TT hiện tại:
+   - "stance": chọn 1 trong 5 trạng thái ('MUA_THEM_TICH_LUY', 'TRUNG_BINH_GIA_CO_DIEU_KIEN', 'NAM_GIU_THEO_DOI', 'CHOT_LOI_TUNG_PHAN', 'CO_CAU_CAT_LO').
+   - "actionLabel": nhãn hành động tiếng Việt ngắn gọn (VD: "Cơ cấu giảm tỷ trọng khi hồi", "Trung bình giá có điều kiện", "Tích lũy từng phần", "Chốt lời từng phần", "Nắm giữ theo dõi").
+   - "accumulateZone": vùng giá VNĐ và điều kiện cụ thể (VD: chỉ mua thêm khi tạo đáy cân bằng / vượt MA20, hoặc "Không mua thêm / không bình quân giá xuống").
+   - "takeProfitZone": mốc giá VNĐ chốt lời hoặc hạ tỷ trọng từng phần (VD: +10%..+15%, hoặc mốc hồi kỹ thuật gần vùng hòa vốn/kháng cự).
+   - "stopLossOrCutZone": mốc giá VNĐ cắt lỗ kỷ luật hoặc nguyên tắc hạ 30%-50% tỷ trọng nếu thủng đáy/vi phạm kỷ luật vốn.
+   - "positionSizingNote": gợi ý tỷ trọng tối đa nên giữ và cách chia lệnh (VD: hạ từ 34% xuống <=20%, chia 2-3 đợt).
+   - "rationale": giải thích ngắn gọn tại sao áp dụng kịch bản này dựa trên số lỗ/lãi, tỷ trọng và tính chất tài sản (CP/CCQ/Vàng).
+4. Luôn giữ tính khách quan, kỷ luật quản trị vốn (đặc biệt cảnh báo rủi ro bình quân giá xuống vô kỷ luật với mã lỗ sâu, lưu ý chu kỳ T+2.5 của CP, thời gian rút tiền T+3..T+5 của CCQ mở, chênh lệch mua-bán của vàng vật chất). Kịch bản mang tính tham khảo hỗ trợ ra quyết định kỷ luật, KHÔNG cam kết lợi nhuận.
+5. Trong "critiques": ít nhất 3 luận điểm phản biện thẳng thắn dựa trên số liệu thật. Trong "stressScenarios": lượng hóa tác động bằng % và số tiền VNĐ gần đúng lên tổng tài sản.
+6. Trả về đúng JSON hợp lệ theo schema được yêu cầu.`;
 
   const promptInput = JSON.stringify(
     {
       cheDoPhanTich: modeDirective,
       cauHoiCuTheCuaNhaDauTu:
         userQuestion ||
-        'Hãy phân tích tổng thể và phản biện thẳng thắn các rủi ro lớn nhất trong cơ cấu tài sản hiện tại của tôi.',
+        'Hãy thống kê danh mục hiện tại, phân tích điểm yếu lớn nhất và lập kịch bản thu mua, nắm giữ, chốt lời hoặc cơ cấu cắt lỗ cụ thể cho từng mã tài sản tôi đang nắm giữ.',
       boiCanhThiTruongVN: {
         trangThaiVnIndex: body.marketContext?.regime || 'Sideway',
         vnIndex: body.marketContext?.vnIndex ?? null,

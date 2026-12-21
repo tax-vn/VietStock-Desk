@@ -282,7 +282,37 @@ export interface WealthLivePrices {
   gold: LiveGoldSnapshot;
 }
 
-export type AiReviewMode = 'ANALYZE' | 'CRITIQUE' | 'STRESS_TEST';
+export type AiReviewMode = 'ANALYZE' | 'CRITIQUE' | 'STRESS_TEST' | 'ACTION_PLAN';
+
+export type AiAssetActionStance =
+  | 'MUA_THEM_TICH_LUY'
+  | 'TRUNG_BINH_GIA_CO_DIEU_KIEN'
+  | 'NAM_GIU_THEO_DOI'
+  | 'CHOT_LOI_TUNG_PHAN'
+  | 'CO_CAU_CAT_LO';
+
+export interface AiAssetActionPlan {
+  code: string;
+  assetClass: string;
+  currentPnlPct: number;
+  weightPct: number;
+  stance: AiAssetActionStance;
+  actionLabel: string;
+  accumulateZone: string;
+  takeProfitZone: string;
+  stopLossOrCutZone: string;
+  positionSizingNote: string;
+  rationale: string;
+}
+
+export interface AiPortfolioStatistics {
+  winnerCount: number;
+  loserCount: number;
+  maxConcentrationCode: string;
+  maxConcentrationPct: number;
+  deepLossAlertCount: number;
+  summaryNote: string;
+}
 
 export interface AiCritiqueItem {
   title: string;
@@ -305,6 +335,8 @@ export interface AiWealthReviewResponse {
   overallAssessment: string;
   riskLevel: 'THAP' | 'TRUNG_BINH' | 'CAO' | 'RAT_CAO';
   diversificationScore: number;
+  portfolioStats?: AiPortfolioStatistics;
+  assetActionPlans?: AiAssetActionPlan[];
   strengths: string[];
   critiques: AiCritiqueItem[];
   platformAndLiquidityNote: string;

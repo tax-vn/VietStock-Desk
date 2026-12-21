@@ -3,14 +3,17 @@ import {
   AlertTriangle,
   Brain,
   CheckCircle2,
+  ClipboardList,
   Download,
   Edit3,
   FileSpreadsheet,
+  Layers,
   Plus,
   RefreshCw,
   Scale,
   ShieldAlert,
   Sparkles,
+  Target,
   Trash2,
   Upload,
   X,
@@ -27,6 +30,7 @@ import {
 } from 'recharts';
 import { useWealthPrices } from '../hooks/useWealthPrices';
 import type {
+  AiAssetActionStance,
   AiReviewMode,
   AiWealthReviewResponse,
   AssetClass,
@@ -148,10 +152,41 @@ const GOLD_PRESETS = [
 ];
 
 const QUICK_AI_QUESTIONS = [
-  'Tỷ trọng cổ phiếu, chứng chỉ quỹ và vàng hiện tại của tôi có đang lệch rủi ro không?',
-  'Phân tán tài sản ở VPS, SSI, ZaloPay và TCBS có điểm mù thanh khoản hay chi phí nào không?',
-  'Nếu VN-Index điều chỉnh -15% và tỷ giá tăng nóng, danh mục của tôi sẽ chịu tác động ra sao?',
+  'Lên kịch bản xử lý từng mã đang lỗ sâu (>20%): mã nào nên cơ cấu giảm tỷ trọng, mã nào giữ hoặc trung bình giá có điều kiện?',
+  'Lập kế hoạch thu mua tích lũy và vùng chốt lời từng phần cho các mã cổ phiếu, CCQ và vàng trong danh mục hiện tại.',
+  'Tỷ trọng danh mục hiện tại có đang tập trung quá mức vào một mã/nhóm nào không và cần tái cân bằng thế nào?',
 ];
+
+const STANCE_STYLE_MAP: Record<
+  AiAssetActionStance,
+  { badgeCls: string; defaultLabel: string }
+> = {
+  MUA_THEM_TICH_LUY: {
+    badgeCls:
+      'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300',
+    defaultLabel: 'Thu mua tích lũy',
+  },
+  TRUNG_BINH_GIA_CO_DIEU_KIEN: {
+    badgeCls:
+      'border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300',
+    defaultLabel: 'Trung bình giá có điều kiện',
+  },
+  NAM_GIU_THEO_DOI: {
+    badgeCls:
+      'border-slate-200 dark:border-slate-700 bg-slate-100/80 dark:bg-slate-800/60 text-slate-700 dark:text-slate-300',
+    defaultLabel: 'Nắm giữ theo dõi',
+  },
+  CHOT_LOI_TUNG_PHAN: {
+    badgeCls:
+      'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300',
+    defaultLabel: 'Chốt lời từng phần',
+  },
+  CO_CAU_CAT_LO: {
+    badgeCls:
+      'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300',
+    defaultLabel: 'Cơ cấu / Cắt lỗ kỷ luật',
+  },
+};
 
 interface EnrichedAsset {
   asset: WealthAsset;
@@ -164,6 +199,95 @@ interface EnrichedAsset {
   pnlVnd: number;
   pnlPct: number;
   weightPct: number;
+}
+
+interface ConsolidatedAssetRow {
+  key: string;
+  code: string;
+  name: string;
+  assetClass: AssetClass;
+  unit: AssetUnit;
+  platforms: AssetPlatform[];
+  lotCount: number;
+  totalQuantity: number;
+  weightedAvgBuyPrice: number;
+  totalCostVnd: number;
+  currentPrice: number;
+  totalMarketValueVnd: number;
+  totalPnlVnd: number;
+  totalPnlPct: number;
+  weightPct: number;
+  changePct: number | null;
+  sourceLabel: string;
+  latestBuyDate: string;
+  lots: EnrichedAsset[];
+}
+
+function consolidateAssetRows(
+  rows: EnrichedAsset[],
+  grandTotalValueVnd: number
+): ConsolidatedAssetRow[] {
+  const groups = new Map<string, EnrichedAsset[]>();
+  for (const row of rows) {
+    const key = `${row.asset.code}__${row.asset.assetClass}__${row.asset.unit}`;
+    const list = groups.get(key);
+    if (list) {
+      list.push(row);
+    } else {
+      groups.set(key, [row]);
+    }
+  }
+
+  const out: ConsolidatedAssetRow[] = [];
+  for (const [key, list] of groups.entries()) {
+    const sortedLots = [...list].sort((a, b) => b.asset.buyDate.localeCompare(a.asset.buyDate));
+    const primary = sortedLots[0];
+    const bestName =
+      sortedLots.find((l) => l.asset.name && l.asset.name !== l.asset.code)?.asset.name ||
+      primary.asset.name;
+    const platforms = Array.from(new Set(sortedLots.map((l) => l.asset.platform)));
+    const totalQuantity = sortedLots.reduce((s, l) => s + l.asset.quantity, 0);
+    const totalCostVnd = sortedLots.reduce((s, l) => s + l.costValueVnd, 0);
+    const totalMarketValueVnd = sortedLots.reduce((s, l) => s + l.marketValueVnd, 0);
+    const totalPnlVnd = totalMarketValueVnd - totalCostVnd;
+    const totalPnlPct = totalCostVnd > 0 ? (totalPnlVnd / totalCostVnd) * 100 : 0;
+    const weightedAvgBuyPrice =
+      primary.asset.assetClass === 'CASH'
+        ? 1
+        : totalQuantity > 0
+          ? totalCostVnd / totalQuantity
+          : primary.asset.avgBuyPrice;
+    const currentPrice =
+      primary.asset.assetClass === 'CASH'
+        ? 1
+        : totalQuantity > 0
+          ? totalMarketValueVnd / totalQuantity
+          : primary.currentPrice;
+
+    out.push({
+      key,
+      code: primary.asset.code,
+      name: bestName,
+      assetClass: primary.asset.assetClass,
+      unit: primary.asset.unit,
+      platforms,
+      lotCount: sortedLots.length,
+      totalQuantity,
+      weightedAvgBuyPrice,
+      totalCostVnd,
+      currentPrice,
+      totalMarketValueVnd,
+      totalPnlVnd,
+      totalPnlPct,
+      weightPct: grandTotalValueVnd > 0 ? (totalMarketValueVnd / grandTotalValueVnd) * 100 : 0,
+      changePct: primary.changePct,
+      sourceLabel: primary.sourceLabel,
+      latestBuyDate: primary.asset.buyDate,
+      lots: sortedLots,
+    });
+  }
+
+  return out.sort((a, b) => b.totalMarketValueVnd - a.totalMarketValueVnd);
 }
 
 function todayIso(): string {
@@ -185,7 +309,15 @@ export function WealthAssetsView({
 }: WealthAssetsViewProps) {
   const wealthFeed = useWealthPrices(assets, marketStockPrices);
 
-  // Filters
+  // Filters & Ledger Tabs
+  const [ledgerTab, setLedgerTab] = useState<'SUMMARY' | 'JOURNAL'>('SUMMARY');
+  const [journalCodeFilter, setJournalCodeFilter] = useState<string | null>(null);
+  const [recentJournalNotice, setRecentJournalNotice] = useState<{
+    code: string;
+    qty: number;
+    unit: AssetUnit;
+    price: number;
+  } | null>(null);
   const [platformFilter, setPlatformFilter] = useState<'ALL' | AssetPlatform>('ALL');
   const [classFilter, setClassFilter] = useState<'ALL' | AssetClass>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
@@ -222,8 +354,8 @@ export function WealthAssetsView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
 
-  // AI Analysis & Devil's Advocate state (hydrated from 24h local cache)
-  const [aiMode, setAiMode] = useState<AiReviewMode>('CRITIQUE');
+  // AI Analysis & Action Plan state (hydrated from 24h local cache)
+  const [aiMode, setAiMode] = useState<AiReviewMode>('ACTION_PLAN');
   const [aiQuestion, setAiQuestion] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -361,6 +493,41 @@ export function WealthAssetsView({
       pnlPct: cost > 0 ? (pnl / cost) * 100 : 0,
     };
   }, [filteredRows]);
+
+  const allConsolidatedRows = useMemo(
+    () => consolidateAssetRows(computed.rows, computed.totalValueVnd),
+    [computed.rows, computed.totalValueVnd]
+  );
+
+  const filteredConsolidatedRows = useMemo(
+    () => consolidateAssetRows(filteredRows, computed.totalValueVnd),
+    [filteredRows, computed.totalValueVnd]
+  );
+
+  const journalRows = useMemo(() => {
+    const base = journalCodeFilter
+      ? filteredRows.filter((r) => r.asset.code === journalCodeFilter)
+      : filteredRows;
+    return [...base].sort((a, b) => {
+      const dateDiff = b.asset.buyDate.localeCompare(a.asset.buyDate);
+      if (dateDiff !== 0) return dateDiff;
+      return b.asset.id.localeCompare(a.asset.id);
+    });
+  }, [filteredRows, journalCodeFilter]);
+
+  const journalTotals = useMemo(() => {
+    const qty = journalRows.reduce((s, r) => s + r.asset.quantity, 0);
+    const val = journalRows.reduce((s, r) => s + r.marketValueVnd, 0);
+    const cost = journalRows.reduce((s, r) => s + r.costValueVnd, 0);
+    const pnl = val - cost;
+    return {
+      qty,
+      val,
+      cost,
+      pnl,
+      pnlPct: cost > 0 ? (pnl / cost) * 100 : 0,
+    };
+  }, [journalRows]);
 
   // Detect already-imported assets where user accidentally entered Total Cost into Unit Price
   const suspectedTotalCostRows = useMemo(() => {
@@ -581,6 +748,31 @@ export function WealthAssetsView({
     }
   };
 
+  const openAddLotForTicker = (group: ConsolidatedAssetRow) => {
+    setEditingId(null);
+    setShowImportPanel(false);
+    setShowForm(true);
+    setFormClass(group.assetClass);
+    setFormPlatform(group.platforms[0] ?? 'VPS');
+    setFormCode(group.code);
+    setFormName(group.name);
+    setFormUnit(group.unit);
+    setFormQty(group.assetClass === 'GOLD' ? '1' : '100');
+    setFormAvgBuy(
+      group.assetClass === 'CASH'
+        ? '1'
+        : String(Math.max(1, Math.round(group.currentPrice || group.weightedAvgBuyPrice)))
+    );
+    setFormBuyDate(todayIso());
+    setFormManualPrice('0');
+    setFormNote('');
+    setNameManuallyEdited(true);
+    setTickerLookupHint(null);
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  };
+
   const handleSubmitForm = async (e: FormEvent) => {
     e.preventDefault();
     const cleanCode = formCode.toUpperCase().replace(/[^A-Z0-9_-]/g, '').trim();
@@ -609,6 +801,12 @@ export function WealthAssetsView({
         await onUpdateAsset(editingId, payload);
       } else {
         await onAddAsset(payload);
+        setRecentJournalNotice({
+          code: cleanCode,
+          qty,
+          unit: formUnit,
+          price: avgBuy,
+        });
       }
       setShowForm(false);
       setEditingId(null);
@@ -827,20 +1025,21 @@ export function WealthAssetsView({
                 pct: p.pct,
               })),
           },
-          assets: computed.rows.map((r) => ({
-            code: r.asset.code,
-            name: r.asset.name,
-            assetClass: ASSET_CLASS_LABELS[r.asset.assetClass],
-            platform: PLATFORM_LABELS[r.asset.platform],
-            quantity: r.asset.quantity,
-            unit: UNIT_LABELS[r.asset.unit],
-            avgBuyPrice: r.asset.avgBuyPrice,
-            currentPrice: r.currentPrice,
-            marketValueVnd: r.marketValueVnd,
-            pnlVnd: r.pnlVnd,
-            pnlPct: r.pnlPct,
-            weightPct: r.weightPct,
-            buyDate: r.asset.buyDate,
+          assets: allConsolidatedRows.map((g) => ({
+            code: g.code,
+            name: g.name,
+            assetClass: ASSET_CLASS_LABELS[g.assetClass],
+            platform: g.platforms.map((p) => PLATFORM_LABELS[p]).join(', '),
+            quantity: g.totalQuantity,
+            unit: UNIT_LABELS[g.unit],
+            avgBuyPrice: Math.round(g.weightedAvgBuyPrice),
+            currentPrice: Math.round(g.currentPrice),
+            marketValueVnd: Math.round(g.totalMarketValueVnd),
+            pnlVnd: Math.round(g.totalPnlVnd),
+            pnlPct: Number(g.totalPnlPct.toFixed(2)),
+            weightPct: Number(g.weightPct.toFixed(2)),
+            buyDate: g.latestBuyDate,
+            lotCount: g.lotCount,
           })),
         },
       });
@@ -1756,8 +1955,89 @@ export function WealthAssetsView({
         </div>
       )}
 
-      {/* Filterable Asset Ledger Table */}
+      {/* Filterable Asset Ledger: Tab 1 Consolidated Summary vs Tab 2 Reconciliation Journal */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+        {/* Primary Ledger View Tabs */}
+        <div className="px-4 pt-3 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/60 dark:bg-slate-950/30">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setLedgerTab('SUMMARY')}
+              className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+                ledgerTab === 'SUMMARY'
+                  ? 'border-slate-900 dark:border-slate-100 text-slate-900 dark:text-slate-100'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              Tổng hợp Tài sản Hiện có ({filteredConsolidatedRows.length} mã)
+            </button>
+            <button
+              type="button"
+              onClick={() => setLedgerTab('JOURNAL')}
+              className={`px-3.5 py-2 text-xs font-semibold border-b-2 transition-colors inline-flex items-center gap-1.5 ${
+                ledgerTab === 'JOURNAL'
+                  ? 'border-slate-900 dark:border-slate-100 text-slate-900 dark:text-slate-100'
+                  : 'border-transparent text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              Nhật ký Ghi chép &amp; Đối chiếu ({filteredRows.length} đợt)
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setShowImportPanel(false);
+              if (showForm && !editingId) {
+                setShowForm(false);
+              } else {
+                openAddForm();
+              }
+            }}
+            className="mb-2 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Thêm tài sản / Đợt mua
+          </button>
+        </div>
+
+        {/* Inline Notice after logging a new buy lot */}
+        {recentJournalNotice && (
+          <div className="px-4 py-2.5 border-b border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900 dark:text-emerald-200">
+            <span>
+              Đã ghi nhận đợt mua{' '}
+              <strong className="font-mono">
+                {recentJournalNotice.qty.toLocaleString('en-US')} {UNIT_LABELS[recentJournalNotice.unit]} {recentJournalNotice.code}
+              </strong>{' '}
+              (giá {formatExactVnd(recentJournalNotice.price)} đ) vào <strong>Nhật ký Ghi chép</strong> và tự động tính lại Giá TB trên bảng Tổng hợp.
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setJournalCodeFilter(recentJournalNotice.code);
+                  setLedgerTab('JOURNAL');
+                  setRecentJournalNotice(null);
+                }}
+                className="font-semibold underline underline-offset-2 hover:opacity-80"
+              >
+                Xem Nhật ký đối chiếu
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecentJournalNotice(null)}
+                className="p-0.5 opacity-70 hover:opacity-100"
+                aria-label="Đóng thông báo"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Platform & Search Filters */}
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1.5">
             {(
@@ -1804,240 +2084,417 @@ export function WealthAssetsView({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm mã, tên quỹ, ghi chú..."
-              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 w-44"
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 w-48"
             />
-
-            <button
-              type="button"
-              onClick={() => {
-                setShowImportPanel(false);
-                if (showForm && !editingId) {
-                  setShowForm(false);
-                } else {
-                  openAddForm();
-                }
-              }}
-              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Thêm tài sản
-            </button>
           </div>
         </div>
 
+        {/* Journal Ticker Filter Pill Strip (when filtering Tab 2 by a specific code) */}
+        {ledgerTab === 'JOURNAL' && journalCodeFilter && (
+          <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-800/60 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-slate-700 dark:text-slate-200">
+              Đang đối chiếu nhật ký riêng mã{' '}
+              <strong className="font-mono text-slate-900 dark:text-slate-100">{journalCodeFilter}</strong>{' '}
+              ({journalRows.length} đợt · Tổng KL:{' '}
+              <strong className="font-mono tabular-nums">{journalTotals.qty.toLocaleString('en-US')}</strong> · Tổng vốn:{' '}
+              <strong className="font-mono tabular-nums">{formatExactVnd(journalTotals.cost)}</strong> đ)
+            </span>
+            <button
+              type="button"
+              onClick={() => setJournalCodeFilter(null)}
+              className="text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 underline underline-offset-2"
+            >
+              Xem toàn bộ nhật ký ({filteredRows.length} đợt)
+            </button>
+          </div>
+        )}
+
         <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/30 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
-          <span>Đơn vị giá &amp; tiền: đồng (VNĐ) · Khối lượng: CP / CCQ / Chỉ / Lượng</span>
+          <span>
+            {ledgerTab === 'SUMMARY'
+              ? 'Bảng tổng hợp tự động gộp các đợt mua cùng mã (tính Giá TB bình quân gia quyền) · Đơn vị tiền: VNĐ'
+              : 'Nhật ký ghi nhận chi tiết từng đợt mua/bổ sung để kiểm tra đối chiếu, chỉnh sửa hoặc xóa từng dòng riêng lẻ'}
+          </span>
           <span>Lãi/Lỗ tạm tính theo giá khớp trực tuyến, chưa gồm thuế &amp; phí bán</span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40 whitespace-nowrap">
-                <th className="py-2.5 px-3 text-center w-9">STT</th>
-                <th className="py-2.5 px-3">Mã / Tài sản</th>
-                <th className="py-2.5 px-3">Sàn</th>
-                <th className="py-2.5 px-3 text-right">Khối lượng</th>
-                <th className="py-2.5 px-3 text-right">Giá TB</th>
-                <th className="py-2.5 px-3 text-right">Giá trị vốn</th>
-                <th className="py-2.5 px-3 text-right">Giá TT</th>
-                <th className="py-2.5 px-3 text-right">Giá trị TT</th>
-                <th className="py-2.5 px-3 text-right">Lãi/Lỗ dự tính</th>
-                <th className="py-2.5 px-3 text-right">% Lãi/Lỗ</th>
-                <th className="py-2.5 px-3 text-right">Tỷ trọng</th>
-                <th className="py-2.5 px-3 text-right">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredRows.length === 0 ? (
-                <tr>
-                  <td colSpan={12} className="py-10 text-center text-slate-500 dark:text-slate-400">
-                    Không có khoản mục tài sản nào khớp bộ lọc hiện tại.
-                  </td>
+        {/* TAB 1: CONSOLIDATED SUMMARY TABLE BY TICKER */}
+        {ledgerTab === 'SUMMARY' ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40 whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center w-9">STT</th>
+                  <th className="py-2.5 px-3">Mã / Tài sản</th>
+                  <th className="py-2.5 px-3">Sàn / Số đợt</th>
+                  <th className="py-2.5 px-3 text-right">Tổng KL</th>
+                  <th className="py-2.5 px-3 text-right">Giá TB</th>
+                  <th className="py-2.5 px-3 text-right">Giá trị vốn</th>
+                  <th className="py-2.5 px-3 text-right">Giá TT</th>
+                  <th className="py-2.5 px-3 text-right">Giá trị TT</th>
+                  <th className="py-2.5 px-3 text-right">Lãi/Lỗ dự tính</th>
+                  <th className="py-2.5 px-3 text-right">% Lãi/Lỗ</th>
+                  <th className="py-2.5 px-3 text-right">Tỷ trọng</th>
+                  <th className="py-2.5 px-3 text-right">Thao tác</th>
                 </tr>
-              ) : (
-                <>
-                  {/* Top Summary Row matching brokerage statement layout */}
-                  <tr className="bg-slate-100/80 dark:bg-slate-800/60 font-mono tabular-nums font-bold text-xs border-b border-slate-200 dark:border-slate-700">
-                    <td
-                      colSpan={5}
-                      className="py-2.5 px-3 text-slate-900 dark:text-slate-100 font-sans tracking-wide"
-                    >
-                      TỔNG CỘNG ({filteredRows.length} tài sản)
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredConsolidatedRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} className="py-10 text-center text-slate-500 dark:text-slate-400">
+                      Không có khoản mục tài sản nào khớp bộ lọc hiện tại.
                     </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
-                      {formatExactVnd(filteredTotals.cost)}
-                    </td>
-                    <td className="py-2.5 px-3" />
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
-                      {formatExactVnd(filteredTotals.val)}
-                    </td>
-                    <td
-                      className={`py-2.5 px-3 text-right whitespace-nowrap ${
-                        filteredTotals.pnl >= 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {formatSignedExactVnd(filteredTotals.pnl)}
-                    </td>
-                    <td
-                      className={`py-2.5 px-3 text-right whitespace-nowrap ${
-                        filteredTotals.pnlPct >= 0
-                          ? 'text-emerald-600 dark:text-emerald-400'
-                          : 'text-rose-600 dark:text-rose-400'
-                      }`}
-                    >
-                      {formatPct(filteredTotals.pnlPct)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
-                      {computed.totalValueVnd > 0
-                        ? `${((filteredTotals.val / computed.totalValueVnd) * 100).toFixed(1)}%`
-                        : '—'}
-                    </td>
-                    <td className="py-2.5 px-3" />
                   </tr>
-
-                  {filteredRows.map((row, index) => (
-                    <tr
-                      key={row.asset.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
-                        {index + 1}
+                ) : (
+                  <>
+                    {/* Top Summary Row matching brokerage statement layout */}
+                    <tr className="bg-slate-100/80 dark:bg-slate-800/60 font-mono tabular-nums font-bold text-xs border-b border-slate-200 dark:border-slate-700">
+                      <td
+                        colSpan={5}
+                        className="py-2.5 px-3 text-slate-900 dark:text-slate-100 font-sans tracking-wide"
+                      >
+                        TỔNG CỘNG ({filteredConsolidatedRows.length} mã · {filteredRows.length} đợt mua)
                       </td>
-                      <td className="py-2.5 px-3">
-                        <div className="flex items-center gap-1.5">
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
+                        {formatExactVnd(filteredTotals.cost)}
+                      </td>
+                      <td className="py-2.5 px-3" />
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
+                        {formatExactVnd(filteredTotals.val)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                          filteredTotals.pnl >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {formatSignedExactVnd(filteredTotals.pnl)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                          filteredTotals.pnlPct >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {formatPct(filteredTotals.pnlPct)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        {computed.totalValueVnd > 0
+                          ? `${((filteredTotals.val / computed.totalValueVnd) * 100).toFixed(1)}%`
+                          : '—'}
+                      </td>
+                      <td className="py-2.5 px-3" />
+                    </tr>
+
+                    {filteredConsolidatedRows.map((group, index) => (
+                      <tr
+                        key={group.key}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                      >
+                        <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
+                          {index + 1}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                              {group.code}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              {ASSET_CLASS_LABELS[group.assetClass]}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 max-w-[200px] truncate">
+                            {group.name}
+                          </p>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
+                          <span className="font-medium text-slate-800 dark:text-slate-200">
+                            {group.platforms.map((p) => PLATFORM_LABELS[p]).join(', ')}
+                          </span>
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setJournalCodeFilter(group.code);
+                                setLedgerTab('JOURNAL');
+                              }}
+                              className="text-[10px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
+                            >
+                              {group.lotCount} đợt · Đối chiếu
+                            </button>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-medium text-slate-900 dark:text-slate-100">
+                          {group.totalQuantity.toLocaleString('en-US')}{' '}
+                          <span className="text-[10px] text-slate-400 font-normal">
+                            {UNIT_LABELS[group.unit]}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                          {group.assetClass === 'CASH' ? '1' : formatExactVnd(group.weightedAvgBuyPrice)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-medium text-slate-800 dark:text-slate-200">
+                          {formatExactVnd(group.totalCostVnd)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100">
+                            {group.assetClass === 'CASH' ? '1' : formatExactVnd(group.currentPrice)}
+                          </div>
+                          <div className="text-[10px] text-slate-400 truncate max-w-[120px] ml-auto">
+                            {group.changePct !== null && group.assetClass !== 'CASH' && (
+                              <span
+                                className={`mr-1 ${
+                                  group.changePct >= 0
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {formatPct(group.changePct)}
+                              </span>
+                            )}
+                            <span>{group.sourceLabel}</span>
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100">
+                          {formatExactVnd(group.totalMarketValueVnd)}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
+                            group.totalPnlVnd >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {formatSignedExactVnd(group.totalPnlVnd)}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
+                            group.totalPnlPct >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {formatPct(group.totalPnlPct)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                          {group.weightPct.toFixed(1)}%
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openAddLotForTicker(group)}
+                              className="p-1.5 rounded hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-slate-500 hover:text-emerald-700 dark:hover:text-emerald-400"
+                              title={`Ghi thêm đợt mua ${group.code}`}
+                              aria-label={`Ghi thêm đợt mua ${group.code}`}
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setJournalCodeFilter(group.code);
+                                setLedgerTab('JOURNAL');
+                              }}
+                              className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                              title={`Xem & sửa các đợt mua ${group.code} trong Nhật ký`}
+                              aria-label={`Xem nhật ký ${group.code}`}
+                            >
+                              <ClipboardList className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          /* TAB 2: RECONCILIATION JOURNAL (ALL INDIVIDUAL LOTS) */
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40 whitespace-nowrap">
+                  <th className="py-2.5 px-3 text-center w-9">STT</th>
+                  <th className="py-2.5 px-3">Ngày ghi nhận</th>
+                  <th className="py-2.5 px-3">Mã / Tài sản</th>
+                  <th className="py-2.5 px-3">Sàn</th>
+                  <th className="py-2.5 px-3 text-right">KL đợt</th>
+                  <th className="py-2.5 px-3 text-right">Giá mua đợt</th>
+                  <th className="py-2.5 px-3 text-right">Giá trị vốn đợt</th>
+                  <th className="py-2.5 px-3 text-right">Giá TT</th>
+                  <th className="py-2.5 px-3 text-right">Lãi/Lỗ đợt</th>
+                  <th className="py-2.5 px-3">% Lãi/Lỗ</th>
+                  <th className="py-2.5 px-3">Ghi chú</th>
+                  <th className="py-2.5 px-3 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {journalRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={12} className="py-10 text-center text-slate-500 dark:text-slate-400">
+                      Chưa có bản ghi nhật ký nào khớp bộ lọc hiện tại.
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                    <tr className="bg-slate-100/80 dark:bg-slate-800/60 font-mono tabular-nums font-bold text-xs border-b border-slate-200 dark:border-slate-700">
+                      <td
+                        colSpan={4}
+                        className="py-2.5 px-3 text-slate-900 dark:text-slate-100 font-sans"
+                      >
+                        TỔNG NHẬT KÝ ({journalRows.length} đợt)
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
+                        {journalCodeFilter ? journalTotals.qty.toLocaleString('en-US') : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
+                        {journalCodeFilter && journalTotals.qty > 0
+                          ? `TB: ${formatExactVnd(journalTotals.cost / journalTotals.qty)}`
+                          : ''}
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
+                        {formatExactVnd(journalTotals.cost)}
+                      </td>
+                      <td className="py-2.5 px-3" />
+                      <td
+                        className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                          journalTotals.pnl >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {formatSignedExactVnd(journalTotals.pnl)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                          journalTotals.pnlPct >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {formatPct(journalTotals.pnlPct)}
+                      </td>
+                      <td colSpan={2} className="py-2.5 px-3" />
+                    </tr>
+
+                    {journalRows.map((row, idx) => (
+                      <tr
+                        key={row.asset.id}
+                        className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                      >
+                        <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
+                          {idx + 1}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono tabular-nums whitespace-nowrap text-slate-600 dark:text-slate-300">
+                          {row.asset.buyDate}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                             {row.asset.code}
                           </span>
-                          <span className="text-[10px] text-slate-400">
-                            {ASSET_CLASS_LABELS[row.asset.assetClass]}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 max-w-[200px] truncate">
-                          {row.asset.name}
-                        </p>
-                        {row.asset.note && (
-                          <p className="text-[10px] text-slate-400 dark:text-slate-500 max-w-[200px] truncate">
-                            {row.asset.note}
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 max-w-[160px] truncate">
+                            {row.asset.name}
                           </p>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap text-slate-700 dark:text-slate-300">
                           {PLATFORM_LABELS[row.asset.platform]}
-                        </span>
-                        <p className="text-[10px] text-slate-400 font-mono">{row.asset.buyDate}</p>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
-                        {row.asset.quantity.toLocaleString('en-US')}{' '}
-                        <span className="text-[10px] text-slate-400">
-                          {UNIT_LABELS[row.asset.unit]}
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
-                        {row.asset.assetClass === 'CASH' ? '1' : formatExactVnd(row.asset.avgBuyPrice)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-medium text-slate-800 dark:text-slate-200">
-                        {formatExactVnd(row.costValueVnd)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
+                          {row.asset.quantity.toLocaleString('en-US')}{' '}
+                          <span className="text-[10px] text-slate-400">
+                            {UNIT_LABELS[row.asset.unit]}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                          {row.asset.assetClass === 'CASH' ? '1' : formatExactVnd(row.asset.avgBuyPrice)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-medium text-slate-800 dark:text-slate-200">
+                          {formatExactVnd(row.costValueVnd)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
                           {row.asset.assetClass === 'CASH' ? '1' : formatExactVnd(row.currentPrice)}
-                        </div>
-                        <div className="text-[10px] text-slate-400 truncate max-w-[120px] ml-auto">
-                          {row.changePct !== null && row.asset.assetClass !== 'CASH' && (
-                            <span
-                              className={`mr-1 ${
-                                row.changePct >= 0
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : 'text-rose-600 dark:text-rose-400'
-                              }`}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
+                            row.pnlVnd >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {formatSignedExactVnd(row.pnlVnd)}
+                        </td>
+                        <td
+                          className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
+                            row.pnlPct >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                          }`}
+                        >
+                          {formatPct(row.pnlPct)}
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px] text-slate-500 dark:text-slate-400 max-w-[180px] truncate">
+                          {row.asset.note || '—'}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(row.asset)}
+                              className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                              title="Chỉnh sửa đợt mua này"
+                              aria-label={`Chỉnh sửa ${row.asset.code}`}
                             >
-                              {formatPct(row.changePct)}
-                            </span>
-                          )}
-                          <span>{row.sourceLabel}</span>
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100">
-                        {formatExactVnd(row.marketValueVnd)}
-                      </td>
-                      <td
-                        className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
-                          row.pnlVnd >= 0
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        {formatSignedExactVnd(row.pnlVnd)}
-                      </td>
-                      <td
-                        className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
-                          row.pnlPct >= 0
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-rose-600 dark:text-rose-400'
-                        }`}
-                      >
-                        {formatPct(row.pnlPct)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
-                        {row.weightPct.toFixed(1)}%
-                      </td>
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => openEditForm(row.asset)}
-                            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-                            title="Chỉnh sửa"
-                            aria-label={`Chỉnh sửa ${row.asset.code}`}
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void onDeleteAsset(row.asset.id)}
-                            className="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600"
-                            title="Xóa"
-                            aria-label={`Xóa ${row.asset.code}`}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </>
-              )}
-            </tbody>
-          </table>
-        </div>
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void onDeleteAsset(row.asset.id)}
+                              className="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600"
+                              title="Xóa đợt mua này"
+                              aria-label={`Xóa ${row.asset.code}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
 
         <div className="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400">
           {wealthFeed.prices.gold.pricingNote}
         </div>
       </div>
 
-      {/* AI Portfolio Analysis & Devil's Advocate Critique Section */}
+      {/* AI Portfolio Statistics, Action Plan & Devil's Advocate Critique Section */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-5">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
               <Brain className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
-                AI Phân tích &amp; Phản biện Tổng Tài sản (Devil&apos;s Advocate)
+                AI Phân tích, Thống kê &amp; Kịch bản Xử lý Từng Mã Tài sản
               </h2>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Kết nối AI phân tích trực tiếp số liệu danh mục thực tế của bạn theo cơ cấu loại tài sản, rủi ro nền tảng (VPS / SSI / ZaloPay / TCBS / Vàng vật chất) và phản biện các điểm mù kỷ luật vốn.
+              AI phân tích trực tiếp bảng tổng hợp hiện có ({allConsolidatedRows.length} mã), lập thống kê danh mục và đề xuất kịch bản thu mua/tích lũy, chốt lời từng phần hoặc cơ cấu cắt lỗ kỷ luật cho từng mã.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {(
               [
+                ['ACTION_PLAN', 'Kịch bản từng mã'],
                 ['ANALYZE', 'Phân tích tổng thể'],
                 ['CRITIQUE', 'Phản biện gay gắt'],
                 ['STRESS_TEST', 'Stress Test vĩ mô'],
@@ -2066,17 +2523,17 @@ export function WealthAssetsView({
               type="text"
               value={aiQuestion}
               onChange={(e) => setAiQuestion(e.target.value)}
-              placeholder="Đặt câu hỏi cụ thể cho AI phản biện (VD: Tôi có đang cầm quá nhiều cổ phiếu so với vàng không?)..."
+              placeholder="Đặt câu hỏi cụ thể cho AI (VD: Lên kịch bản xử lý các mã đang lỗ sâu >30% và vùng thu mua/chốt lời từng mã)..."
               className="flex-1 px-3.5 py-2.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
             />
             <button
               type="button"
               onClick={() => void handleRunAiReview()}
-              disabled={aiLoading || computed.rows.length === 0}
+              disabled={aiLoading || allConsolidatedRows.length === 0}
               className="px-4 py-2.5 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
             >
               <Sparkles className={`w-3.5 h-3.5 ${aiLoading ? 'animate-spin' : ''}`} />
-              {aiLoading ? 'AI đang phân tích & phản biện...' : 'Chạy Phân tích & Phản biện AI'}
+              {aiLoading ? 'AI đang lập thống kê & kịch bản...' : 'Chạy Phân tích & Kịch bản AI'}
             </button>
           </div>
 
@@ -2154,6 +2611,145 @@ export function WealthAssetsView({
                 </div>
               </div>
             </div>
+
+            {/* AI Portfolio Statistics Summary */}
+            {aiResult.portfolioStats && (
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Thống kê Trạng thái Danh mục
+                  </h3>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {aiResult.portfolioStats.summaryNote}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Số mã đang lãi</span>
+                    <div className="text-lg font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5">
+                      {aiResult.portfolioStats.winnerCount}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Số mã đang lỗ</span>
+                    <div className="text-lg font-bold font-mono tabular-nums text-rose-600 dark:text-rose-400 mt-0.5">
+                      {aiResult.portfolioStats.loserCount}
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Tập trung lớn nhất</span>
+                    <div className="text-lg font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                      {aiResult.portfolioStats.maxConcentrationCode}{' '}
+                      <span className="text-xs font-normal text-slate-500">
+                        ({Number(aiResult.portfolioStats.maxConcentrationPct).toFixed(1)}%)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 py-2.5">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Mã lỗ sâu (&ge;15%)</span>
+                    <div className="text-lg font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400 mt-0.5">
+                      {aiResult.portfolioStats.deepLossAlertCount}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Per-Ticker Action Scenarios: Accumulate / Take Profit / Stop Loss */}
+            {aiResult.assetActionPlans && aiResult.assetActionPlans.length > 0 && (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    <Target className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>
+                      Kịch bản Thu mua, Chốt lời &amp; Cắt lỗ cho Từng Mã ({aiResult.assetActionPlans.length} mã)
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-slate-400">
+                    Kịch bản định lượng tham khảo hỗ trợ kỷ luật quản trị vốn
+                  </span>
+                </div>
+
+                <div className="space-y-2.5">
+                  {aiResult.assetActionPlans.map((plan, idx) => {
+                    const style = STANCE_STYLE_MAP[plan.stance] ?? STANCE_STYLE_MAP.NAM_GIU_THEO_DOI;
+                    return (
+                      <div
+                        key={`${plan.code}-${idx}`}
+                        className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/80 p-4 space-y-3 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {plan.code}
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                              {plan.assetClass} · Tỷ trọng{' '}
+                              <strong className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                                {Number(plan.weightPct).toFixed(1)}%
+                              </strong>
+                            </span>
+                            <span
+                              className={`font-mono tabular-nums font-semibold ${
+                                plan.currentPnlPct >= 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400'
+                              }`}
+                            >
+                              {formatPct(Number(plan.currentPnlPct))}
+                            </span>
+                          </div>
+                          <span
+                            className={`px-2.5 py-0.5 text-[11px] font-semibold rounded border ${style.badgeCls}`}
+                          >
+                            {plan.actionLabel || style.defaultLabel}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                          <div className="rounded-lg bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 p-2.5 space-y-1">
+                            <p className="text-[11px] font-semibold text-blue-700 dark:text-blue-400">
+                              Kịch bản Thu mua / Tích lũy
+                            </p>
+                            <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                              {plan.accumulateZone}
+                            </p>
+                          </div>
+
+                          <div className="rounded-lg bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 p-2.5 space-y-1">
+                            <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                              Kịch bản Chốt lời / Hạ tỷ trọng
+                            </p>
+                            <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                              {plan.takeProfitZone}
+                            </p>
+                          </div>
+
+                          <div className="rounded-lg bg-slate-50/80 dark:bg-slate-950/50 border border-slate-200/70 dark:border-slate-800 p-2.5 space-y-1">
+                            <p className="text-[11px] font-semibold text-rose-700 dark:text-rose-400">
+                              Ngưỡng Cắt lỗ / Cơ cấu kỷ luật
+                            </p>
+                            <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                              {plan.stopLossOrCutZone}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 pt-1 text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                          <p>
+                            <strong className="text-slate-800 dark:text-slate-200">Lý do &amp; Phân tích: </strong>
+                            {plan.rationale}
+                          </p>
+                          <p className="sm:text-right shrink-0 font-medium text-slate-700 dark:text-slate-300">
+                            {plan.positionSizingNote}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
 
             {/* Strengths & Platform Custody Note */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
