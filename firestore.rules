@@ -19,6 +19,10 @@ service cloud.firestore {
       return isVerifiedUser() && request.auth.uid == userId;
     }
 
+    function isPrimaryAdmin() {
+      return isVerifiedUser() && request.auth.token.email.lower() == 'thongbao.khaithue@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -327,6 +331,117 @@ service cloud.firestore {
           'quantity', 'avgBuyPrice', 'buyDate', 'manualPrice', 'note', 'updatedAt'
         ]);
       allow delete: if isOwnerPath(userId) && isValidId(userId) && isValidId(assetId) && existing().ownerId == request.auth.uid;
+    }
+
+    // Validation Blueprint 6: AiAccessRecord (AI Access Approval & Daily/Monthly Quota)
+    function isValidAiAccessRecord(data) {
+      return data.keys().hasAll([
+        'uid', 'email', 'displayName', 'status', 'requestReason', 'adminNote',
+        'approvedBy', 'dailyLimit', 'monthlyLimit', 'usedToday', 'usedThisMonth',
+        'totalUsed', 'lastUsageDate', 'lastUsageMonth', 'requestedAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'email', 'displayName', 'status', 'requestReason', 'adminNote',
+        'approvedBy', 'dailyLimit', 'monthlyLimit', 'usedToday', 'usedThisMonth',
+        'totalUsed', 'lastUsageDate', 'lastUsageMonth', 'requestedAt', 'updatedAt'
+      ]) &&
+      isValidId(data.uid) &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.displayName is string && data.displayName.size() <= 100 &&
+      data.status is string && data.status in ['PENDING', 'APPROVED', 'REJECTED', 'REVOKED'] &&
+      data.requestReason is string && data.requestReason.size() <= 300 &&
+      data.adminNote is string && data.adminNote.size() <= 300 &&
+      data.approvedBy is string && data.approvedBy.size() <= 160 &&
+      data.dailyLimit is int && data.dailyLimit >= 0 && data.dailyLimit <= 500 &&
+      data.monthlyLimit is int && data.monthlyLimit >= 0 && data.monthlyLimit <= 10000 &&
+      data.usedToday is int && data.usedToday >= 0 && data.usedToday <= 500 &&
+      data.usedThisMonth is int && data.usedThisMonth >= 0 && data.usedThisMonth <= 10000 &&
+      data.totalUsed is int && data.totalUsed >= 0 && data.totalUsed <= 1000000 &&
+      data.lastUsageDate is string && data.lastUsageDate.size() <= 10 && data.lastUsageDate.matches('^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.lastUsageMonth is string && data.lastUsageMonth.size() <= 7 && data.lastUsageMonth.matches('^$|^[0-9]{4}-[0-9]{2}$') &&
+      data.requestedAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    // Collection 6: AI Access Requests & Quotas (Primary Admin: thongbao.khaithue@gmail.com)
+    match /aiAccess/{userId} {
+      allow get: if isValidId(userId) && (
+        isPrimaryAdmin() ||
+        (isOwnerPath(userId) && (resource == null || existing().uid == request.auth.uid))
+      );
+      allow list: if isPrimaryAdmin();
+      allow create: if isValidId(userId) &&
+        isValidAiAccessRecord(incoming()) &&
+        incoming().uid == userId &&
+        incoming().requestedAt == request.time &&
+        incoming().updatedAt == request.time && (
+        (isOwnerPath(userId) &&
+          incoming().email == request.auth.token.email.lower() &&
+          incoming().status == 'PENDING' &&
+          incoming().adminNote == '' &&
+          incoming().approvedBy == '' &&
+          incoming().dailyLimit == 0 &&
+          incoming().monthlyLimit == 0 &&
+          incoming().usedToday == 0 &&
+          incoming().usedThisMonth == 0 &&
+          incoming().totalUsed == 0 &&
+          incoming().lastUsageDate == '' &&
+          incoming().lastUsageMonth == '') ||
+        isPrimaryAdmin()
+      );
+      allow update: if isValidId(userId) &&
+        isValidAiAccessRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().updatedAt == request.time && (
+        (isPrimaryAdmin() &&
+          incoming().requestedAt == existing().requestedAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'adminNote', 'approvedBy', 'dailyLimit', 'monthlyLimit',
+            'usedToday', 'usedThisMonth', 'lastUsageDate', 'lastUsageMonth', 'updatedAt'
+          ])) ||
+        (isOwnerPath(userId) &&
+          existing().uid == request.auth.uid &&
+          existing().status in ['REJECTED', 'REVOKED'] &&
+          incoming().status == 'PENDING' &&
+          incoming().adminNote == existing().adminNote &&
+          incoming().approvedBy == existing().approvedBy &&
+          incoming().dailyLimit == existing().dailyLimit &&
+          incoming().monthlyLimit == existing().monthlyLimit &&
+          incoming().usedToday == existing().usedToday &&
+          incoming().usedThisMonth == existing().usedThisMonth &&
+          incoming().totalUsed == existing().totalUsed &&
+          incoming().lastUsageDate == existing().lastUsageDate &&
+          incoming().lastUsageMonth == existing().lastUsageMonth &&
+          incoming().requestedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'requestReason', 'status', 'requestedAt', 'updatedAt'
+          ])) ||
+        (isOwnerPath(userId) &&
+          existing().uid == request.auth.uid &&
+          existing().status == 'APPROVED' &&
+          incoming().status == existing().status &&
+          incoming().displayName == existing().displayName &&
+          incoming().requestReason == existing().requestReason &&
+          incoming().adminNote == existing().adminNote &&
+          incoming().approvedBy == existing().approvedBy &&
+          incoming().dailyLimit == existing().dailyLimit &&
+          incoming().monthlyLimit == existing().monthlyLimit &&
+          incoming().requestedAt == existing().requestedAt &&
+          incoming().totalUsed == existing().totalUsed + 1 &&
+          incoming().usedToday <= existing().dailyLimit &&
+          incoming().usedThisMonth <= existing().monthlyLimit &&
+          incoming().lastUsageDate.size() == 10 &&
+          incoming().lastUsageMonth.size() == 7 &&
+          ((incoming().lastUsageDate == existing().lastUsageDate && incoming().usedToday == existing().usedToday + 1) ||
+           (incoming().lastUsageDate > existing().lastUsageDate && incoming().usedToday == 1)) &&
+          ((incoming().lastUsageMonth == existing().lastUsageMonth && incoming().usedThisMonth == existing().usedThisMonth + 1) ||
+           (incoming().lastUsageMonth > existing().lastUsageMonth && incoming().usedThisMonth == 1)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'usedToday', 'usedThisMonth', 'totalUsed', 'lastUsageDate', 'lastUsageMonth', 'updatedAt'
+          ]))
+      );
+      allow delete: if isPrimaryAdmin() && isValidId(userId);
     }
   }
 }

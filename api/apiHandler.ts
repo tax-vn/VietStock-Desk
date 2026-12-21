@@ -2,6 +2,7 @@
 // Runs identically on both Node.js (server.ts) and Cloudflare Workers (worker.ts)
 
 import { GoogleGenAI } from '@google/genai';
+import { enforceAndConsumeAiQuota } from './aiQuotaGuard.ts';
 import { verifyFirebaseCaller, type AuthGuardEnv } from './authGuard.ts';
 import {
   buildWealthPricesPayload,
@@ -1118,7 +1119,7 @@ export async function handleApiRequest(
     }
   }
 
-  // 7-10. Protected AI endpoints (Verified Firebase Sign-in + optional Email Allowlist + Rate Limit)
+  // 7-10. Protected AI endpoints (Verified Firebase Sign-in + Admin Approval & Daily/Monthly Quota + Rate Limit)
   if (
     method === 'POST' &&
     (pathname === '/api/ai/wealth-review' ||
@@ -1129,7 +1130,7 @@ export async function handleApiRequest(
     const authResult = await verifyFirebaseCaller(request, env, {
       enforceEmailAllowlist: true,
       rateLimitBucket: 'ai',
-      maxRequests: 12,
+      maxRequests: 15,
       windowMs: 5 * 60 * 1000,
     });
     if (!authResult.ok) {
@@ -1139,6 +1140,15 @@ export async function handleApiRequest(
         authResult.retryAfterSec ? { 'Retry-After': String(authResult.retryAfterSec) } : {}
       );
     }
+
+    const quotaResult = await enforceAndConsumeAiQuota(authResult.caller, authResult.rawToken, env);
+    if (!quotaResult.ok) {
+      return jsonResponse(
+        { error: quotaResult.error, code: quotaResult.code },
+        quotaResult.status
+      );
+    }
+
     if (pathname === '/api/ai/wealth-review') return handleWealthReview(request, env);
     if (pathname === '/api/ai/screener-advisor') return handleScreenerAdvisor(request, env);
     if (pathname === '/api/ai/news-strategy') return handleNewsStrategy(request, env);

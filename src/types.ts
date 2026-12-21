@@ -15,6 +15,7 @@ export type NavTab =
   | 'portfolio'
   | 'wealth'
   | 'guide'
+  | 'ai-access'
   | 'blueprint';
 
 export interface MacroIndicator {
@@ -445,6 +446,27 @@ export interface AiTickerNewsBriefResponse {
   stopLossZone: string;
   actionPlan: string;
   disciplineNote: string;
+}
+
+export type AiAccessStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'REVOKED';
+
+export interface AiAccessRecord {
+  uid: string;
+  email: string;
+  displayName: string;
+  status: AiAccessStatus;
+  requestReason: string;
+  adminNote: string;
+  approvedBy: string;
+  dailyLimit: number;
+  monthlyLimit: number;
+  usedToday: number;
+  usedThisMonth: number;
+  totalUsed: number;
+  lastUsageDate: string;
+  lastUsageMonth: string;
+  requestedAtMs: number;
+  updatedAtMs: number;
 }
 
 

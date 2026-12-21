@@ -152,7 +152,7 @@ export async function verifyFirebaseCaller(
     windowMs?: number;
   } = {}
 ): Promise<
-  | { ok: true; caller: VerifiedCaller }
+  | { ok: true; caller: VerifiedCaller; rawToken: string }
   | { ok: false; status: number; error: string; retryAfterSec?: number }
 > {
   const authHeader = request.headers.get('authorization') || '';
@@ -253,7 +253,7 @@ export async function verifyFirebaseCaller(
     };
   }
 
-  if (options.enforceEmailAllowlist) {
+  if (options.enforceEmailAllowlist && email !== 'thongbao.khaithue@gmail.com') {
     const allowedEmails = parseAllowedEmails(env);
     if (allowedEmails && !allowedEmails.has(email)) {
       return {
@@ -283,6 +283,7 @@ export async function verifyFirebaseCaller(
 
   return {
     ok: true,
+    rawToken: token,
     caller: {
       uid: payload.sub,
       email,

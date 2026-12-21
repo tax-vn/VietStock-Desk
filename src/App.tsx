@@ -16,6 +16,7 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
+  ShieldCheck,
   Wallet,
   X,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import { AppearanceMenu } from './components/AppearanceMenu';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OverviewDesk } from './components/OverviewDesk';
 import { PWAInstallButton } from './components/PWAInstallButton';
+import { useAiAccess } from './hooks/useAiAccess';
 import { useAppearanceSettings } from './hooks/useAppearanceSettings';
 import { useCloudDesk } from './hooks/useCloudDesk';
 import { useLiveMarketData } from './hooks/useLiveMarketData';
@@ -55,6 +57,9 @@ const WealthAssetsView = lazy(() =>
 const UserGuideTelegramView = lazy(() =>
   import('./components/UserGuideTelegramView').then((m) => ({ default: m.UserGuideTelegramView }))
 );
+const AiAccessAdminView = lazy(() =>
+  import('./components/AiAccessAdminView').then((m) => ({ default: m.AiAccessAdminView }))
+);
 const SystemBlueprintView = lazy(() =>
   import('./components/SystemBlueprintView').then((m) => ({ default: m.SystemBlueprintView }))
 );
@@ -79,11 +84,13 @@ const NAV_ITEMS: { id: NavTab; label: string; breadcrumb: string; icon: typeof L
   { id: 'portfolio', label: 'Danh mục, Margin & Log', breadcrumb: 'Phân hệ 5 · Danh mục, Margin & Nhật ký', icon: Briefcase },
   { id: 'wealth', label: 'Tổng Tài sản & AI', breadcrumb: 'Quản lý Tổng Tài sản (VPS/SSI/ZaloPay/TCBS/Vàng) & Phản biện AI', icon: Wallet },
   { id: 'guide', label: 'Hướng dẫn & Telegram', breadcrumb: 'Hướng dẫn sử dụng & Kết nối Telegram Bot', icon: BookOpen },
+  { id: 'ai-access', label: 'Quyền & Hạn mức AI', breadcrumb: 'Quản trị Quyền & Hạn mức sử dụng AI', icon: ShieldCheck },
   { id: 'blueprint', label: 'Kiến trúc & Nguồn dữ liệu', breadcrumb: 'Kiến trúc Hệ thống & Lộ trình 3 Giai đoạn', icon: Layers },
 ];
 
 export default function App() {
   const desk = useCloudDesk();
+  const aiAccess = useAiAccess(desk.user, desk.authReady);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
   const [goldenWindow, setGoldenWindow] = useState<GoldenWindow>('POST_MARKET');
@@ -257,11 +264,19 @@ export default function App() {
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const displayLabel =
+                item.id === 'ai-access'
+                  ? aiAccess.isPrimaryAdmin
+                    ? aiAccess.pendingCount > 0
+                      ? `Quản trị AI (${aiAccess.pendingCount})`
+                      : 'Quản trị AI'
+                    : item.label
+                  : item.label;
               return (
                 <button
                   key={item.id}
                   type="button"
-                  title={appearance.sidebarCollapsed ? item.label : undefined}
+                  title={appearance.sidebarCollapsed ? displayLabel : undefined}
                   onClick={() => {
                     setActiveTab(item.id);
                     setMobileMenuOpen(false);
@@ -278,7 +293,7 @@ export default function App() {
                 >
                   <Icon className="w-4 h-4 shrink-0" />
                   <span className={`truncate ${appearance.sidebarCollapsed ? 'lg:hidden' : ''}`}>
-                    {item.label}
+                    {displayLabel}
                   </span>
                 </button>
               );
@@ -590,6 +605,14 @@ export default function App() {
                 assets={desk.assets}
                 onNavigate={setActiveTab}
                 onOpenAppearance={() => setAppearanceOpen(true)}
+              />
+            )}
+
+            {activeTab === 'ai-access' && (
+              <AiAccessAdminView
+                user={desk.user}
+                onLogin={desk.login}
+                aiAccess={aiAccess}
               />
             )}
 
