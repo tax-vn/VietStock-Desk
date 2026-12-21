@@ -38,8 +38,10 @@ import type {
 import { fetchProtectedJson, loadAiCache, saveAiCache } from '../utils/aiClient';
 import { formatVnd } from '../utils/vnMarketMath';
 import {
+  applyExcelCostMode,
   downloadWealthExcelTemplate,
   parseWealthExcelFile,
+  type ExcelCostMode,
   type ExcelParseResult,
 } from '../utils/wealthExcel';
 
@@ -199,9 +201,11 @@ export function WealthAssetsView({
   // Excel import state
   const [showImportPanel, setShowImportPanel] = useState(false);
   const [importMergeExisting, setImportMergeExisting] = useState(true);
+  const [importCostMode, setImportCostMode] = useState<ExcelCostMode>('UNIT_PRICE');
   const [importPreview, setImportPreview] = useState<ExcelParseResult | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [repairingCost, setRepairingCost] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const formRef = useRef<HTMLFormElement | null>(null);
 
@@ -344,6 +348,41 @@ export function WealthAssetsView({
       pnlPct: cost > 0 ? (pnl / cost) * 100 : 0,
     };
   }, [filteredRows]);
+
+  // Detect already-imported assets where user accidentally entered Total Cost into Unit Price
+  const suspectedTotalCostRows = useMemo(() => {
+    return computed.rows.filter((r) => {
+      const { assetClass, quantity, avgBuyPrice } = r.asset;
+      if (assetClass === 'CASH' || quantity < 2 || r.currentPrice <= 0) return false;
+      const impliedUnit = avgBuyPrice / quantity;
+      if (assetClass === 'STOCK' || assetClass === 'FUND') {
+        if (quantity < 10) return false;
+        return (
+          avgBuyPrice >= r.currentPrice * 8 &&
+          impliedUnit >= r.currentPrice * 0.1 &&
+          impliedUnit <= r.currentPrice * 10
+        );
+      }
+      if (assetClass === 'GOLD') {
+        return (
+          avgBuyPrice >= r.currentPrice * 1.8 &&
+          impliedUnit >= r.currentPrice * 0.2 &&
+          impliedUnit <= r.currentPrice * 3
+        );
+      }
+      return false;
+    });
+  }, [computed.rows]);
+
+  const previewRowsEffective = useMemo(() => {
+    if (!importPreview) return [];
+    return applyExcelCostMode(importPreview.validRows, importCostMode);
+  }, [importPreview, importCostMode]);
+
+  const previewTotalCostVnd = useMemo(
+    () => previewRowsEffective.reduce((sum, r) => sum + r.quantity * r.avgBuyPrice, 0),
+    [previewRowsEffective]
+  );
 
   const resetFormForClass = (nextClass: AssetClass) => {
     setFormClass(nextClass);
@@ -573,7 +612,7 @@ export function WealthAssetsView({
       'San_Luu_Giu',
       'So_Luong',
       'Don_Vi',
-      'Gia_Von_VND',
+      'Gia_Von_TB_VND',
       'Gia_Hien_Tai_VND',
       'Gia_Tri_VND',
       'Lai_Lo_VND',
@@ -617,31 +656,80 @@ export function WealthAssetsView({
     setImportPreview(null);
     try {
       const parsed = await parseWealthExcelFile(file);
+      let livePriceSuspectedCount = 0;
+      let livePriceCheckedCount = 0;
+
       // Auto-resolve missing Vietnamese names for stocks/funds left blank in Excel
       const enrichedRows = await Promise.all(
         parsed.validRows.map(async (row) => {
-          if (row.name && row.name !== row.code) return row;
+          let nextRow = row;
+          let livePrice = 0;
+
           if (row.assetClass === 'FUND') {
             const matchedFund = wealthFeed.prices.funds[row.code.toUpperCase()];
-            if (matchedFund?.name) return { ...row, name: matchedFund.name };
-          }
-          if (row.assetClass === 'STOCK') {
-            try {
-              const r = await fetch(`/api/market/quote/${encodeURIComponent(row.code)}`);
-              if (r.ok) {
-                const q = await r.json();
-                if (q?.name && q.name !== row.code) {
-                  return { ...row, name: String(q.name) };
+            if (matchedFund?.nav) livePrice = matchedFund.nav;
+            if ((!row.name || row.name === row.code) && matchedFund?.name) {
+              nextRow = { ...row, name: matchedFund.name };
+            }
+          } else if (row.assetClass === 'STOCK') {
+            livePrice =
+              marketStockPrices[row.code.toUpperCase()] ||
+              wealthFeed.prices.stocks[row.code.toUpperCase()]?.price ||
+              0;
+            if (!row.name || row.name === row.code || livePrice <= 0) {
+              try {
+                const r = await fetch(`/api/market/quote/${encodeURIComponent(row.code)}`);
+                if (r.ok) {
+                  const q = await r.json();
+                  if (q?.price > 0) livePrice = Number(q.price);
+                  if ((!row.name || row.name === row.code) && q?.name && q.name !== row.code) {
+                    nextRow = { ...row, name: String(q.name) };
+                  }
                 }
+              } catch {
+                // keep ticker fallback
               }
-            } catch {
-              // keep ticker fallback
             }
           }
-          return row;
+
+          if (
+            (row.assetClass === 'STOCK' || row.assetClass === 'FUND') &&
+            row.quantity >= 10 &&
+            livePrice > 0
+          ) {
+            livePriceCheckedCount += 1;
+            const impliedUnit = row.avgBuyPrice / row.quantity;
+            if (
+              row.avgBuyPrice >= livePrice * 8 &&
+              impliedUnit >= livePrice * 0.1 &&
+              impliedUnit <= livePrice * 10
+            ) {
+              livePriceSuspectedCount += 1;
+            }
+          }
+          return nextRow;
         })
       );
-      setImportPreview({ ...parsed, validRows: enrichedRows });
+
+      let finalMode: ExcelCostMode = parsed.detectedCostMode;
+      let finalReason = parsed.detectedCostReason;
+      if (
+        finalMode === 'UNIT_PRICE' &&
+        livePriceCheckedCount > 0 &&
+        livePriceSuspectedCount >= Math.ceil(livePriceCheckedCount * 0.5)
+      ) {
+        finalMode = 'TOTAL_COST';
+        finalReason =
+          'Đối chiếu với giá thị trường trực tuyến cho thấy cột Giá vốn trong file là Tổng số tiền vốn nên hệ thống đã tự bật chế độ chia cho Số lượng.';
+      }
+
+      setImportCostMode(finalMode);
+      setImportPreview({
+        ...parsed,
+        validRows: enrichedRows,
+        detectedCostMode: finalMode,
+        detectedCostReason: finalReason,
+      });
     } catch (err) {
       setImportError(
         err instanceof Error ? err.message : 'Không thể đọc file Excel. Vui lòng kiểm tra lại định dạng.'
@@ -652,15 +740,37 @@ export function WealthAssetsView({
   };
 
   const handleConfirmExcelImport = async () => {
-    if (!importPreview || importPreview.validRows.length === 0) return;
+    if (!importPreview || previewRowsEffective.length === 0) return;
     setImporting(true);
     try {
-      await onImportAssets(importPreview.validRows, { mergeExisting: importMergeExisting });
+      await onImportAssets(previewRowsEffective, { mergeExisting: importMergeExisting });
       setImportPreview(null);
       setImportError(null);
       setShowImportPanel(false);
     } finally {
       setImporting(false);
+    }
+  };
+
+  const handleRepairTotalCostAssets = async () => {
+    if (suspectedTotalCostRows.length === 0) return;
+    setRepairingCost(true);
+    try {
+      const fixedRows = suspectedTotalCostRows.map((r) => ({
+        assetClass: r.asset.assetClass,
+        platform: r.asset.platform,
+        code: r.asset.code,
+        name: r.asset.name,
+        unit: r.asset.unit,
+        quantity: r.asset.quantity,
+        avgBuyPrice: Math.max(1, Math.round(r.asset.avgBuyPrice / r.asset.quantity)),
+        buyDate: r.asset.buyDate,
+        manualPrice: r.asset.manualPrice,
+        note: r.asset.note,
+      }));
+      await onImportAssets(fixedRows, { mergeExisting: true });
+    } finally {
+      setRepairingCost(false);
     }
   };
 
@@ -882,8 +992,48 @@ export function WealthAssetsView({
             </div>
           )}
 
-          {importPreview && importPreview.validRows.length > 0 && (
+          {importPreview && previewRowsEffective.length > 0 && (
             <div className="space-y-3">
+              {/* Cost Interpretation Mode Switch (Unit Price vs Total Cost) */}
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    Ý nghĩa cột Giá vốn trong file Excel của bạn:
+                  </span>
+                  <div className="inline-flex rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setImportCostMode('UNIT_PRICE')}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                        importCostMode === 'UNIT_PRICE'
+                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      Đơn giá TB / 1 đơn vị
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportCostMode('TOTAL_COST')}
+                      className={`px-2.5 py-1 rounded-md font-medium transition-colors ${
+                        importCostMode === 'TOTAL_COST'
+                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      Tổng giá vốn (tự chia Số lượng)
+                    </button>
+                  </div>
+                </div>
+
+                {importPreview.detectedCostReason && (
+                  <div className="flex items-start gap-2 text-xs text-amber-800 dark:text-amber-300">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{importPreview.detectedCostReason}</span>
+                  </div>
+                )}
+              </div>
+
               <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800 max-h-64 overflow-y-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 bg-slate-50 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500">
@@ -893,17 +1043,18 @@ export function WealthAssetsView({
                       <th className="py-2 px-3">Loại</th>
                       <th className="py-2 px-3">Sàn</th>
                       <th className="py-2 px-3 text-right">Số lượng</th>
-                      <th className="py-2 px-3 text-right">Giá vốn TB</th>
+                      <th className="py-2 px-3 text-right">Giá vốn TB (đ/đv)</th>
+                      <th className="py-2 px-3 text-right">Tổng vốn gốc</th>
                       <th className="py-2 px-3">Ngày mua</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {importPreview.validRows.map((row, idx) => (
+                    {previewRowsEffective.map((row, idx) => (
                       <tr key={`${row.code}-${row.platform}-${idx}`}>
                         <td className="py-2 px-3 font-mono font-bold text-slate-900 dark:text-slate-100">
                           {row.code}
                         </td>
-                        <td className="py-2 px-3 text-slate-700 dark:text-slate-300 max-w-[200px] truncate">
+                        <td className="py-2 px-3 text-slate-700 dark:text-slate-300 max-w-[180px] truncate">
                           {row.name}
                         </td>
                         <td className="py-2 px-3 text-slate-600 dark:text-slate-400">
@@ -915,13 +1066,27 @@ export function WealthAssetsView({
                         <td className="py-2 px-3 text-right font-mono tabular-nums">
                           {row.quantity.toLocaleString('vi-VN')} {UNIT_LABELS[row.unit]}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono tabular-nums">
+                        <td className="py-2 px-3 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
                           {formatVnd(row.avgBuyPrice)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                          {formatVndCompact(row.quantity * row.avgBuyPrice)}
                         </td>
                         <td className="py-2 px-3 font-mono text-slate-500">{row.buyDate}</td>
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot className="bg-slate-50 dark:bg-slate-950 border-t border-slate-200 dark:border-slate-800 font-semibold">
+                    <tr>
+                      <td colSpan={6} className="py-2 px-3 text-slate-700 dark:text-slate-300">
+                        Tổng vốn gốc dự kiến ({previewRowsEffective.length} tài sản)
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                        {formatVndCompact(previewTotalCostVnd)}
+                      </td>
+                      <td className="py-2 px-3" />
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
 
@@ -944,7 +1109,7 @@ export function WealthAssetsView({
                 >
                   {importing
                     ? 'Đang nhập dữ liệu...'
-                    : `Xác nhận Import (${importPreview.validRows.length} tài sản)`}
+                    : `Xác nhận Import (${previewRowsEffective.length} tài sản)`}
                 </button>
               </div>
             </div>
@@ -1549,6 +1714,38 @@ export function WealthAssetsView({
         </form>
       )}
 
+      {/* One-Click Auto-Repair Banner when existing assets have Total Cost entered as Unit Price */}
+      {suspectedTotalCostRows.length > 0 && (
+        <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/30 p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-900 dark:text-amber-200">
+            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <p className="font-semibold">
+                Phát hiện {suspectedTotalCostRows.length} tài sản đang nhập &ldquo;Tổng giá vốn&rdquo; vào ô &ldquo;Giá vốn TB / 1 đơn vị&rdquo;
+              </p>
+              <p className="text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
+                Ví dụ: <strong>{suspectedTotalCostRows[0].asset.code}</strong> ({suspectedTotalCostRows[0].asset.quantity.toLocaleString('vi-VN')} {UNIT_LABELS[suspectedTotalCostRows[0].asset.unit]}) đang ghi Giá vốn TB{' '}
+                <span className="font-mono">{formatVndCompact(suspectedTotalCostRows[0].asset.avgBuyPrice)}</span> thay vì{' '}
+                <span className="font-mono font-semibold">
+                  {formatVnd(Math.round(suspectedTotalCostRows[0].asset.avgBuyPrice / suspectedTotalCostRows[0].asset.quantity))}
+                </span>
+                /{UNIT_LABELS[suspectedTotalCostRows[0].asset.unit]}, khiến Tổng vốn gốc và Lãi/Lỗ bị nhân lên gấp nhiều lần.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={repairingCost}
+            onClick={() => void handleRepairTotalCostAssets()}
+            className="px-3.5 py-2 text-xs font-semibold rounded-lg bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-60 whitespace-nowrap shrink-0"
+          >
+            {repairingCost
+              ? 'Đang quy đổi...'
+              : `Sửa ngay (${suspectedTotalCostRows.length} tài sản)`}
+          </button>
+        </div>
+      )}
+
       {/* Filterable Asset Ledger Table */}
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="p-4 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -1675,9 +1872,16 @@ export function WealthAssetsView({
                       <span className="text-slate-400">{UNIT_LABELS[row.asset.unit]}</span>
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
-                      {row.asset.assetClass === 'CASH'
-                        ? '1 đ'
-                        : formatVnd(row.asset.avgBuyPrice)}
+                      <div>
+                        {row.asset.assetClass === 'CASH'
+                          ? '1 đ'
+                          : formatVnd(row.asset.avgBuyPrice)}
+                      </div>
+                      {row.asset.assetClass !== 'CASH' && (
+                        <div className="text-[10px] text-slate-400">
+                          Vốn: {formatVndCompact(row.costValueVnd)}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
                       <div className="font-semibold text-slate-900 dark:text-slate-100">
