@@ -1,7 +1,21 @@
 import { useMemo, useState } from 'react';
-import { Bookmark, BookmarkCheck, Plus, Search, SlidersHorizontal, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
+  Brain,
+  Plus,
+  Search,
+  ShieldAlert,
+  SlidersHorizontal,
+  Sparkles,
+  TrendingUp,
+  X,
+} from 'lucide-react';
 import { SECTOR_RS_RANKINGS } from '../data/vnMarketData';
 import type {
+  AiScreenerResponse,
+  AiScreenerStyle,
   Exchange,
   MarketRegime,
   ScoredStock,
@@ -70,6 +84,13 @@ export function ScreenerConfluenceView({
   const [selectedTicker, setSelectedTicker] = useState<string | null>(initialTicker ?? null);
   const [watchNote, setWatchNote] = useState('');
 
+  // AI Screener Advisor state
+  const [aiStyle, setAiStyle] = useState<AiScreenerStyle>('SECTOR_WAVE');
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiResult, setAiResult] = useState<AiScreenerResponse | null>(null);
+
   const watchlistSet = useMemo(() => new Set(watchlist.map((w) => w.ticker)), [watchlist]);
 
   const filtered = useMemo(() => {
@@ -128,6 +149,80 @@ export function ScreenerConfluenceView({
           `${stock.basePattern} · RS3M ${stock.rs3M} · Điểm hợp lưu ${stock.totalScore}/100.`,
       });
       setWatchNote('');
+    }
+  };
+
+  const handleRunAiScreener = async (overrideStyle?: AiScreenerStyle, overridePrompt?: string) => {
+    const styleToUse = overrideStyle ?? aiStyle;
+    const promptToUse = overridePrompt !== undefined ? overridePrompt : aiPrompt;
+    if (overrideStyle) setAiStyle(overrideStyle);
+    if (overridePrompt !== undefined) setAiPrompt(overridePrompt);
+
+    setAiLoading(true);
+    setAiError(null);
+    try {
+      const universeToSend = (filtered.length >= 4 ? filtered : scoredStocks).map((s) => {
+        const fundamentalSummary = s.bank
+          ? `Ngân hàng: TD +${s.bank.creditGrowthYoY}%, LNST +${s.bank.npatGrowthYoY}%, NIM ${s.bank.nim}%, CASA ${s.bank.casa}%, NPL ${s.bank.nplRatio}%, LLR ${s.bank.llrRatio}%, ROE ${s.bank.roe}%, P/B ${s.bank.pb}`
+          : s.nonFinancial
+            ? `Phi TC: DT +${s.nonFinancial.revGrowthYoY}%, LNST +${s.nonFinancial.npatGrowthYoY}%, BLG ${s.nonFinancial.grossMargin}%, ROE ${s.nonFinancial.roe}%, P/E ${s.nonFinancial.pe}, P/B ${s.nonFinancial.pb}, CFO/LNST ${s.nonFinancial.cfoToNpat}x`
+            : '';
+        return {
+          ticker: s.ticker,
+          name: s.name,
+          exchange: s.exchange,
+          group: s.group,
+          sector: s.sector,
+          price: s.price,
+          changePct: s.changePct,
+          avgVal20dBil: s.avgVal20dBil,
+          volRatio20d: s.volRatio20d,
+          aboveMa20: s.aboveMa20,
+          aboveMa50: s.aboveMa50,
+          rs3M: s.rs3M,
+          basePattern: s.basePattern,
+          pivotPrice: s.pivotPrice,
+          stopLossRef: s.stopLossRef,
+          distanceToStopPct: s.distanceToStopPct,
+          foreignNet5dBil: s.foreignNet5dBil,
+          propNet5dBil: s.propNet5dBil,
+          totalScore: s.totalScore,
+          macroPoints: s.macroPoints,
+          sectorPoints: s.sectorPoints,
+          fundamentalPoints: s.fundamentalPoints,
+          technicalPoints: s.technicalPoints,
+          classification: s.classification,
+          riskFlags: s.riskFlags,
+          fundamentalSummary,
+        };
+      });
+
+      const res = await fetch('/api/ai/screener-advisor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          strategyStyle: styleToUse,
+          userPrompt: promptToUse,
+          regime,
+          weights: {
+            weightMacro: settings.weightMacro,
+            weightSector: settings.weightSector,
+            weightFundamental: settings.weightFundamental,
+            weightTechnical: settings.weightTechnical,
+          },
+          stocks: universeToSend,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAiError(data?.error || 'Không thể chạy bộ lọc AI lúc này.');
+        return;
+      }
+      setAiResult(data as AiScreenerResponse);
+    } catch {
+      setAiError('Mất kết nối tới máy chủ phân tích AI. Vui lòng thử lại.');
+    } finally {
+      setAiLoading(false);
     }
   };
 
@@ -243,6 +338,250 @@ export function ScreenerConfluenceView({
           </div>
         </section>
       )}
+
+      {/* AI Screener & Confluence Stock Suggestion Panel */}
+      <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Brain className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                AI Chấm điểm Hợp lưu &amp; Gợi ý Mã Cổ phiếu Đầu tư
+              </h2>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              AI tổng hợp trực tiếp bảng điểm định lượng (Vĩ mô {regime}, RS ngành, BCTC chuẩn VAS, dòng tiền Ngoại/Tự doanh và nền giá kỹ thuật) để đề xuất top mã theo dõi kèm vùng giá kích hoạt, cắt lỗ và điểm phản biện.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            {(
+              [
+                ['SECTOR_WAVE', 'Sóng ngành 1–6T'],
+                ['GROWTH_VAS', 'Tăng trưởng VAS'],
+                ['DEFENSIVE_VALUE', 'An toàn & Định giá'],
+              ] as const
+            ).map(([style, label]) => (
+              <button
+                key={style}
+                type="button"
+                onClick={() => setAiStyle(style)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  aiStyle === style
+                    ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                    : 'border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={aiPrompt}
+            onChange={(e) => setAiPrompt(e.target.value)}
+            placeholder="Nhập tiêu chí thêm cho AI (VD: Ưu tiên Ngân hàng & Chứng khoán đang gần điểm Pivot, cắt lỗ dưới 6%)..."
+            className="flex-1 px-3.5 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100"
+          />
+          <button
+            type="button"
+            disabled={aiLoading}
+            onClick={() => void handleRunAiScreener()}
+            className="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <Sparkles className={`w-3.5 h-3.5 ${aiLoading ? 'animate-spin' : ''}`} />
+            {aiLoading ? 'AI đang lọc & chấm điểm...' : 'AI Lọc & Gợi ý Mã CP'}
+          </button>
+        </div>
+
+        {aiError && (
+          <div className="rounded-lg border border-rose-200 dark:border-rose-900 bg-rose-50/70 dark:bg-rose-950/30 p-3 flex items-start gap-2 text-xs text-rose-800 dark:text-rose-300">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{aiError}</span>
+          </div>
+        )}
+
+        {aiLoading && (
+          <div className="space-y-2.5 py-3">
+            <div className="h-4 w-2/3 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+            <div className="h-3 w-full bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+            <div className="h-3 w-4/5 bg-slate-100 dark:bg-slate-800 rounded animate-pulse" />
+          </div>
+        )}
+
+        {aiResult && !aiLoading && (
+          <div className="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800">
+            {/* Strategy Verdict */}
+            <div className="grid grid-cols-1 lg:grid-cols-4 gap-4">
+              <div className="lg:col-span-3 space-y-1.5">
+                <p className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  {aiResult.headline}
+                </p>
+                <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+                  {aiResult.marketActionPlan}
+                </p>
+              </div>
+              <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 flex flex-col justify-center">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Tỷ trọng cổ phiếu gợi ý ({regime})
+                </span>
+                <span className="text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                  {Math.min(100, Math.max(0, Math.round(aiResult.suggestedEquityAllocationPct)))}% NAV
+                </span>
+              </div>
+            </div>
+
+            {/* Priority Sectors */}
+            {aiResult.topSectors.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {aiResult.topSectors.map((sec, idx) => (
+                  <div
+                    key={idx}
+                    className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-1 text-xs"
+                  >
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                      <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>{sec.sector}</span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-400 leading-relaxed">{sec.reason}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Suggested Stocks Grid */}
+            <div className="space-y-2.5">
+              <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                Top Cổ phiếu Gợi ý Theo dõi &amp; Giải ngân Có kỷ luật ({aiResult.suggestedStocks.length} mã)
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {aiResult.suggestedStocks.map((item, idx) => {
+                  const matched = scoredStocks.find(
+                    (s) => s.ticker === item.ticker.toUpperCase().trim()
+                  );
+                  const inWatch = matched ? watchlistSet.has(matched.ticker) : false;
+                  return (
+                    <div
+                      key={`${item.ticker}-${idx}`}
+                      className="rounded-lg border border-slate-200 dark:border-slate-800 p-4 space-y-2.5 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
+                              {item.ticker}
+                            </span>
+                            <span className="text-slate-500 dark:text-slate-400">
+                              {item.sector}
+                            </span>
+                            {matched && (
+                              <span className="font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                                · {formatPriceK(matched.price)}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 mt-0.5">
+                            {item.setupLabel}
+                          </p>
+                        </div>
+                        <div className="text-right font-mono tabular-nums shrink-0">
+                          <div className="font-bold text-slate-900 dark:text-slate-100">
+                            {Math.round(item.confluenceScore)}/100
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {item.priorityLevel === 'UU_TIEN_1'
+                              ? 'Ưu tiên #1'
+                              : item.priorityLevel === 'THEO_DOI_SAT'
+                                ? 'Theo dõi sát'
+                                : 'Tích lũy'}
+                          </div>
+                        </div>
+                      </div>
+
+                      <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                        {item.thesis}
+                      </p>
+
+                      <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                        <div>
+                          <span className="text-slate-500 block">Vùng giá theo dõi / Pivot</span>
+                          <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+                            {item.entryWatchZone}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block">Ngưỡng cắt lỗ tham chiếu</span>
+                          <span className="font-mono font-semibold text-rose-600 dark:text-rose-400">
+                            {item.stopLossZone}
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                        <span className="font-semibold">Rủi ro phản biện: </span>
+                        {item.keyRisk}
+                      </p>
+
+                      {matched && (
+                        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedTicker(matched.ticker)}
+                            className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          >
+                            Xem chi tiết mã
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleWatchlist(matched)}
+                            className="px-2.5 py-1 text-[11px] font-medium rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                          >
+                            {inWatch ? 'Đã lưu Watchlist' : '+ Lưu Watchlist'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onQuickAddPosition(matched)}
+                            className="px-2.5 py-1 text-[11px] font-medium rounded bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90"
+                          >
+                            + Mở vị thế
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Caution Stocks */}
+            {aiResult.cautionStocks.length > 0 && (
+              <div className="rounded-lg border border-rose-200/80 dark:border-rose-900/60 p-3.5 space-y-1.5 text-xs">
+                <div className="flex items-center gap-1.5 font-semibold text-rose-700 dark:text-rose-400">
+                  <ShieldAlert className="w-4 h-4" />
+                  <span>Nhóm mã cần thận trọng / Loại khỏi danh sách mua đuổi</span>
+                </div>
+                <ul className="space-y-1 text-slate-700 dark:text-slate-300">
+                  {aiResult.cautionStocks.map((c, idx) => (
+                    <li key={idx}>
+                      <span className="font-mono font-bold text-rose-700 dark:text-rose-400">
+                        {c.ticker}
+                      </span>
+                      : {c.reason}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              {aiResult.disciplineNote}
+            </p>
+          </div>
+        )}
+      </section>
 
       {/* Bucket Summary & Filter Bar */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
@@ -360,6 +699,7 @@ export function ScreenerConfluenceView({
                 <th className="py-2.5 text-right font-medium">Ngành</th>
                 <th className="py-2.5 text-right font-medium">BCTC</th>
                 <th className="py-2.5 text-right font-medium">Kỹ thuật</th>
+                <th className="py-2.5 text-right font-medium">Tin tức</th>
                 <th className="py-2.5 text-right font-medium">Tổng điểm</th>
                 <th className="py-2.5 text-left font-medium pl-3">Phân loại</th>
                 <th className="py-2.5 text-right font-medium">Thao tác</th>
@@ -438,6 +778,18 @@ export function ScreenerConfluenceView({
                     </td>
                     <td className="py-2.5 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400">
                       {s.technicalPoints}
+                    </td>
+                    <td
+                      className={`py-2.5 text-right font-mono tabular-nums font-semibold ${
+                        s.newsPoints > 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : s.newsPoints < 0
+                            ? 'text-rose-600 dark:text-rose-400'
+                            : 'text-slate-400'
+                      }`}
+                      title={`Tác động từ ${s.newsCount} bản tin ngành & mã ${s.ticker}`}
+                    >
+                      {s.newsPoints > 0 ? `+${s.newsPoints}` : s.newsPoints}
                     </td>
                     <td className="py-2.5 text-right font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100">
                       {s.totalScore}

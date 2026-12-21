@@ -202,6 +202,7 @@ export function WealthAssetsView({
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   // AI Analysis & Devil's Advocate state
   const [aiMode, setAiMode] = useState<AiReviewMode>('CRITIQUE');
@@ -461,6 +462,9 @@ export function WealthAssetsView({
     setFormNote('');
     setNameManuallyEdited(false);
     setTickerLookupHint(null);
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   };
 
   const openEditForm = (asset: WealthAsset) => {
@@ -478,6 +482,9 @@ export function WealthAssetsView({
     setFormNote(asset.note);
     setNameManuallyEdited(true);
     setTickerLookupHint(null);
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
   };
 
   const handleFundPick = (code: string) => {
@@ -774,17 +781,6 @@ export function WealthAssetsView({
             <Download className="w-3.5 h-3.5" />
             Xuất CSV
           </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowImportPanel(false);
-              openAddForm();
-            }}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 inline-flex items-center gap-1.5"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Thêm tài sản
-          </button>
         </div>
       </div>
 
@@ -979,15 +975,33 @@ export function WealthAssetsView({
       <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 text-xs">
         <div className="flex flex-wrap items-center gap-x-6 gap-y-1.5">
           <div>
-            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Vàng SJC (tham chiếu):</span>
+            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Vàng SJC (Mua / Bán):</span>
             <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-              {formatVnd(wealthFeed.prices.gold.sjcVndPerLuong)}/lượng
+              {(wealthFeed.prices.gold.sjcVndPerLuong / 1_000_000).toLocaleString('vi-VN', {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              })}
+              {' – '}
+              {(wealthFeed.prices.gold.sjcSellVndPerLuong / 1_000_000).toLocaleString('vi-VN', {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              })}{' '}
+              tr/lượng
             </span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Vàng nhẫn 9999:</span>
+            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Nhẫn 9999 (Mua / Bán):</span>
             <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
-              {formatVnd(wealthFeed.prices.gold.ring9999VndPerChi)}/chỉ
+              {(wealthFeed.prices.gold.ring9999VndPerChi / 1_000_000).toLocaleString('vi-VN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}
+              {' – '}
+              {(wealthFeed.prices.gold.ring9999SellVndPerChi / 1_000_000).toLocaleString('vi-VN', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              })}{' '}
+              tr/chỉ
             </span>
           </div>
           <div>
@@ -1006,7 +1020,7 @@ export function WealthAssetsView({
             </span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Chứng chỉ quỹ Fmarket:</span>
+            <span className="text-slate-500 dark:text-slate-400 mr-1.5">Quỹ mở Fmarket:</span>
             <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
               {wealthFeed.prices.fundList.length} quỹ trực tuyến
             </span>
@@ -1262,6 +1276,7 @@ export function WealthAssetsView({
       {/* Add / Edit Asset Form */}
       {showForm && (
         <form
+          ref={formRef}
           onSubmit={handleSubmitForm}
           className="rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-5 space-y-4"
         >
@@ -1580,8 +1595,24 @@ export function WealthAssetsView({
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Tìm mã, tên quỹ, ghi chú..."
-              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 w-48"
+              className="px-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 w-44"
             />
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowImportPanel(false);
+                if (showForm && !editingId) {
+                  setShowForm(false);
+                } else {
+                  openAddForm();
+                }
+              }}
+              className="px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Thêm tài sản
+            </button>
           </div>
         </div>
 

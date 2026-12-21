@@ -654,9 +654,14 @@ interface LiveGoldSnapshot {
   worldVndPerLuong: number;
   worldVndPerChi: number;
   sjcVndPerLuong: number;
+  sjcSellVndPerLuong: number;
   sjcVndPerChi: number;
+  sjcSellVndPerChi: number;
   ring9999VndPerLuong: number;
+  ring9999SellVndPerLuong: number;
   ring9999VndPerChi: number;
+  ring9999SellVndPerChi: number;
+  domesticUpdatedAt: string;
   source: string;
   pricingNote: string;
 }
@@ -730,40 +735,117 @@ async function fetchFmarketFunds(): Promise<LiveFundQuote[]> {
   }
 }
 
+interface PnjGoldItem {
+  masp?: string;
+  tensp?: string;
+  giamua?: number | string;
+  giaban?: number | string;
+}
+
+interface PnjGoldResponse {
+  data?: PnjGoldItem[];
+  updateDate?: string;
+}
+
+interface CafefGoldResponse {
+  Data?: {
+    goldPriceWorlds?: {
+      price?: number;
+      changePricePercent?: number;
+      goldPriceWorldVND?: number;
+    };
+  };
+}
+
 async function fetchGoldLiveSnapshot(usdVndInput: number | null): Promise<LiveGoldSnapshot> {
   const usdVnd = usdVndInput ?? 25450;
-  let spotUsdPerOz = 2650;
+  let spotUsdPerOz = 3660;
   let changePct = 0;
-  let source = 'Tham chiếu quy đổi (tạm thời)';
+  let worldVndPerLuong = Math.round((spotUsdPerOz * usdVnd * 1.20565) / 50000) * 50000;
 
-  const data = await fetchJsonWithTimeout<YahooChartResponse>(
-    'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=5d&interval=1d',
-    7000
-  );
-  const meta = data?.chart?.result?.[0]?.meta;
-  if (
-    meta &&
-    typeof meta.regularMarketPrice === 'number' &&
-    Number.isFinite(meta.regularMarketPrice) &&
-    meta.regularMarketPrice > 1000
-  ) {
-    spotUsdPerOz = Number(meta.regularMarketPrice.toFixed(2));
-    const prev =
-      typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
-        ? meta.chartPreviousClose
-        : spotUsdPerOz;
-    changePct = prev > 0 ? Number((((spotUsdPerOz - prev) / prev) * 100).toFixed(2)) : 0;
-    source = 'COMEX Gold Futures (GC=F) + ExchangeRate USD/VND';
+  // Fetch real Vietnam domestic gold (PNJ/SJC live board) + CafeF/COMEX world spot in parallel
+  const [pnjData, cafefData, comexData] = await Promise.all([
+    fetchJsonWithTimeout<PnjGoldResponse>(
+      'https://edge-api.pnj.io/ecom-frontend/v1/get-gold-price?zone=00',
+      6500
+    ),
+    fetchJsonWithTimeout<CafefGoldResponse>(
+      'https://cafef.vn/du-lieu/Ajax/ajaxgoldpricehistory.ashx?index=1m',
+      6500
+    ),
+    fetchJsonWithTimeout<YahooChartResponse>(
+      'https://query1.finance.yahoo.com/v8/finance/chart/GC=F?range=5d&interval=1d',
+      6500
+    ),
+  ]);
+
+  const cafefWorld = cafefData?.Data?.goldPriceWorlds;
+  if (cafefWorld && typeof cafefWorld.price === 'number' && cafefWorld.price > 1000) {
+    spotUsdPerOz = Number(cafefWorld.price.toFixed(2));
+    changePct = Number((cafefWorld.changePricePercent ?? 0).toFixed(2));
+    if (typeof cafefWorld.goldPriceWorldVND === 'number' && cafefWorld.goldPriceWorldVND > 50_000_000) {
+      worldVndPerLuong = Math.round(cafefWorld.goldPriceWorldVND / 50000) * 50000;
+    } else {
+      worldVndPerLuong = Math.round((spotUsdPerOz * usdVnd * 1.20565) / 50000) * 50000;
+    }
+  } else {
+    const meta = comexData?.chart?.result?.[0]?.meta;
+    if (
+      meta &&
+      typeof meta.regularMarketPrice === 'number' &&
+      Number.isFinite(meta.regularMarketPrice) &&
+      meta.regularMarketPrice > 1000
+    ) {
+      spotUsdPerOz = Number(meta.regularMarketPrice.toFixed(2));
+      const prev =
+        typeof meta.chartPreviousClose === 'number' && meta.chartPreviousClose > 0
+          ? meta.chartPreviousClose
+          : spotUsdPerOz;
+      changePct = prev > 0 ? Number((((spotUsdPerOz - prev) / prev) * 100).toFixed(2)) : 0;
+      worldVndPerLuong = Math.round((spotUsdPerOz * usdVnd * 1.20565) / 50000) * 50000;
+    }
   }
 
-  // 1 lượng vàng VN = 37.5 gram = 1.20565 troy oz; 1 chỉ = 1/10 lượng
-  const rawWorldLuong = spotUsdPerOz * usdVnd * 1.20565;
-  const worldVndPerLuong = Math.round(rawWorldLuong / 50000) * 50000;
   const worldVndPerChi = Math.round(worldVndPerLuong / 10);
-  // Ước tính giá mua vào nội địa tham chiếu (Nhẫn 9999 +2.5%, Vàng miếng SJC +5.5% so với giá quy đổi thế giới)
-  const ring9999VndPerLuong = Math.round((rawWorldLuong * 1.025) / 50000) * 50000;
+
+  // Extract real Vietnam SJC & Nhẫn 9999 buy/sell prices (PNJ API returns unit in thousand VND per chỉ)
+  const pnjItems = Array.isArray(pnjData?.data) ? pnjData.data : [];
+  const sjcItem = pnjItems.find((x) => String(x.masp || '').toUpperCase() === 'SJC');
+  const ringItem = pnjItems.find((x) => String(x.masp || '').toUpperCase() === 'N24K');
+
+  const sjcBuyChi = Number(sjcItem?.giamua) > 1000 ? Number(sjcItem?.giamua) * 1000 : 0;
+  const sjcSellChi = Number(sjcItem?.giaban) > 1000 ? Number(sjcItem?.giaban) * 1000 : 0;
+  const ringBuyChi = Number(ringItem?.giamua) > 1000 ? Number(ringItem?.giamua) * 1000 : 0;
+  const ringSellChi = Number(ringItem?.giaban) > 1000 ? Number(ringItem?.giaban) * 1000 : 0;
+
+  if (sjcBuyChi > 0 && ringBuyChi > 0) {
+    const domesticUpdatedAt = String(pnjData?.updateDate || '').trim();
+    return {
+      spotUsdPerOz,
+      changePct,
+      usdVnd,
+      worldVndPerLuong,
+      worldVndPerChi,
+      sjcVndPerLuong: sjcBuyChi * 10,
+      sjcSellVndPerLuong: sjcSellChi > 0 ? sjcSellChi * 10 : sjcBuyChi * 10,
+      sjcVndPerChi: sjcBuyChi,
+      sjcSellVndPerChi: sjcSellChi > 0 ? sjcSellChi : sjcBuyChi,
+      ring9999VndPerLuong: ringBuyChi * 10,
+      ring9999SellVndPerLuong: ringSellChi > 0 ? ringSellChi * 10 : ringBuyChi * 10,
+      ring9999VndPerChi: ringBuyChi,
+      ring9999SellVndPerChi: ringSellChi > 0 ? ringSellChi : ringBuyChi,
+      domesticUpdatedAt,
+      source: 'Bảng giá vàng nội địa trực tiếp (SJC / PNJ 999.9)',
+      pricingNote: `Giá vàng SJC & Nhẫn 9999 cập nhật trực tiếp từ bảng giá nội địa${
+        domesticUpdatedAt ? ` (${domesticUpdatedAt})` : ''
+      }. Tài sản vàng đang nắm giữ được định giá theo giá MUA VÀO thực tế (giá thu mua khi bạn bán lại); có thể nhập giá cửa hàng riêng nếu muốn đối chiếu khác.`,
+    };
+  }
+
+  // Fallback to world converted if domestic feed temporarily unavailable
+  const ring9999VndPerLuong = Math.round((worldVndPerLuong * 1.1) / 50000) * 50000;
   const ring9999VndPerChi = Math.round(ring9999VndPerLuong / 10);
-  const sjcVndPerLuong = Math.round((rawWorldLuong * 1.055) / 50000) * 50000;
+  const sjcVndPerLuong = Math.round((worldVndPerLuong * 1.13) / 50000) * 50000;
   const sjcVndPerChi = Math.round(sjcVndPerLuong / 10);
 
   return {
@@ -773,12 +855,17 @@ async function fetchGoldLiveSnapshot(usdVndInput: number | null): Promise<LiveGo
     worldVndPerLuong,
     worldVndPerChi,
     sjcVndPerLuong,
+    sjcSellVndPerLuong: sjcVndPerLuong + 4_000_000,
     sjcVndPerChi,
+    sjcSellVndPerChi: sjcVndPerChi + 400_000,
     ring9999VndPerLuong,
+    ring9999SellVndPerLuong: ring9999VndPerLuong + 4_000_000,
     ring9999VndPerChi,
-    source,
+    ring9999SellVndPerChi: ring9999VndPerChi + 400_000,
+    domesticUpdatedAt: '',
+    source: 'XAU/USD (COMEX) quy đổi tạm thời',
     pricingNote:
-      'Giá vàng nội địa tham chiếu tự động quy đổi từ XAU/USD (COMEX) × USD/VND × 1,20565 lượng/oz kèm biên độ nội địa ước tính; bạn có thể nhập giá cửa hàng SJC/DOJI/PNJ cụ thể nếu muốn đối chiếu chính xác từng đồng.',
+      'Nguồn bảng giá nội địa tạm gián đoạn; đang hiển thị giá quy đổi ước tính từ XAU/USD × USD/VND.',
   };
 }
 
@@ -1247,6 +1334,1266 @@ NGUYÊN TẮC BẮT BUỘC:
       }
       res.status(502).json({
         error: `Không thể hoàn tất phân tích AI lúc này (${errMsg.slice(0, 140)}).`,
+      });
+    }
+  });
+
+  const SCREENER_AI_SCHEMA = {
+    type: 'object',
+    properties: {
+      headline: { type: 'string' },
+      marketActionPlan: { type: 'string' },
+      suggestedEquityAllocationPct: { type: 'number' },
+      topSectors: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            sector: { type: 'string' },
+            reason: { type: 'string' },
+          },
+          required: ['sector', 'reason'],
+        },
+      },
+      suggestedStocks: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            ticker: { type: 'string' },
+            sector: { type: 'string' },
+            confluenceScore: { type: 'number' },
+            priorityLevel: { type: 'string', enum: ['UU_TIEN_1', 'THEO_DOI_SAT', 'TICH_LUY'] },
+            setupLabel: { type: 'string' },
+            thesis: { type: 'string' },
+            entryWatchZone: { type: 'string' },
+            stopLossZone: { type: 'string' },
+            keyRisk: { type: 'string' },
+          },
+          required: [
+            'ticker',
+            'sector',
+            'confluenceScore',
+            'priorityLevel',
+            'setupLabel',
+            'thesis',
+            'entryWatchZone',
+            'stopLossZone',
+            'keyRisk',
+          ],
+        },
+      },
+      cautionStocks: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            ticker: { type: 'string' },
+            reason: { type: 'string' },
+          },
+          required: ['ticker', 'reason'],
+        },
+      },
+      disciplineNote: { type: 'string' },
+    },
+    required: [
+      'headline',
+      'marketActionPlan',
+      'suggestedEquityAllocationPct',
+      'topSectors',
+      'suggestedStocks',
+      'cautionStocks',
+      'disciplineNote',
+    ],
+  };
+
+  // Server-side Gemini AI Screener & Confluence Stock Suggestion Engine
+  app.post('/api/ai/screener-advisor', async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng thiết lập khóa trong phần Settings > Secrets của AI Studio.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      strategyStyle?: string;
+      userPrompt?: string;
+      regime?: string;
+      weights?: {
+        weightMacro?: number;
+        weightSector?: number;
+        weightFundamental?: number;
+        weightTechnical?: number;
+      };
+      stocks?: Array<{
+        ticker: string;
+        name: string;
+        exchange: string;
+        group: string;
+        sector: string;
+        price: number;
+        changePct: number;
+        avgVal20dBil: number;
+        volRatio20d: number;
+        aboveMa20: boolean;
+        aboveMa50: boolean;
+        rs3M: number;
+        basePattern: string;
+        pivotPrice: number;
+        stopLossRef: number;
+        distanceToStopPct: number;
+        foreignNet5dBil: number;
+        propNet5dBil: number;
+        totalScore: number;
+        macroPoints: number;
+        sectorPoints: number;
+        fundamentalPoints: number;
+        technicalPoints: number;
+        classification: string;
+        riskFlags: string[];
+        fundamentalSummary: string;
+      }>;
+    };
+
+    if (!body || !Array.isArray(body.stocks) || body.stocks.length === 0) {
+      res.status(400).json({ error: 'Chưa có danh sách cổ phiếu đã chấm điểm để AI sàng lọc.' });
+      return;
+    }
+
+    const strategyStyle =
+      body.strategyStyle === 'GROWTH_VAS' || body.strategyStyle === 'DEFENSIVE_VALUE'
+        ? body.strategyStyle
+        : 'SECTOR_WAVE';
+    const userPrompt =
+      typeof body.userPrompt === 'string' ? body.userPrompt.trim().slice(0, 400) : '';
+
+    const sanitizedStocks = body.stocks.slice(0, 40).map((s) => ({
+      ticker: String(s.ticker || '').toUpperCase().slice(0, 10),
+      name: String(s.name || '').slice(0, 80),
+      exchange: String(s.exchange || 'HOSE').slice(0, 10),
+      group: String(s.group || 'VN30').slice(0, 15),
+      sector: String(s.sector || '').slice(0, 40),
+      price: Math.round(Number(s.price) || 0),
+      changePct: Number((Number(s.changePct) || 0).toFixed(2)),
+      avgVal20dBil: Math.round(Number(s.avgVal20dBil) || 0),
+      volRatio20d: Number((Number(s.volRatio20d) || 1).toFixed(2)),
+      aboveMa20: Boolean(s.aboveMa20),
+      aboveMa50: Boolean(s.aboveMa50),
+      rs3M: Math.round(Number(s.rs3M) || 50),
+      basePattern: String(s.basePattern || '').slice(0, 80),
+      pivotPrice: Math.round(Number(s.pivotPrice) || 0),
+      stopLossRef: Math.round(Number(s.stopLossRef) || 0),
+      distanceToStopPct: Number((Number(s.distanceToStopPct) || 0).toFixed(1)),
+      foreignNet5dBil: Math.round(Number(s.foreignNet5dBil) || 0),
+      propNet5dBil: Math.round(Number(s.propNet5dBil) || 0),
+      totalScore: Math.round(Number(s.totalScore) || 0),
+      breakdown: {
+        macro: Math.round(Number(s.macroPoints) || 0),
+        sector: Math.round(Number(s.sectorPoints) || 0),
+        fundamental: Math.round(Number(s.fundamentalPoints) || 0),
+        technical: Math.round(Number(s.technicalPoints) || 0),
+      },
+      classification: String(s.classification || 'WATCH').slice(0, 20),
+      riskFlags: Array.isArray(s.riskFlags)
+        ? s.riskFlags.slice(0, 4).map((f) => String(f).slice(0, 120))
+        : [],
+      fundamentalSummary: String(s.fundamentalSummary || '').slice(0, 200),
+    }));
+
+    const styleDirective =
+      strategyStyle === 'GROWTH_VAS'
+        ? 'CHIẾN LƯỢC TĂNG TRƯỞNG CƠ BẢN CHUẨN VAS: Ưu tiên doanh nghiệp có tăng trưởng LNST bền vững, ROE cao, dòng tiền CFO/LNST > 1 hoặc Ngân hàng có NIM/CASA/LLR vượt trội, kết hợp xu hướng trung hạn tích cực.'
+        : strategyStyle === 'DEFENSIVE_VALUE'
+          ? 'CHIẾN LƯỢC PHÒNG THỦ & ĐỊNH GIÁ HỢP LÝ: Ưu tiên cổ phiếu P/E, P/B lành mạnh, khoảng cách cắt lỗ chặt (<6%), ít rủi ro pha loãng và dòng tiền tổ chức ổn định.'
+          : 'CHIẾN LƯỢC ĐÁNH SÓNG NGÀNH TRUNG HẠN (1–6 THÁNG): Ưu tiên cổ phiếu thuộc nhóm ngành có RS mạnh nhất, nằm trên MA20/MA50, khối lượng xác nhận dòng tiền (Vol/TB20 cao, Khối ngoại/Tự doanh mua ròng) và mẫu hình nền giá đẹp.';
+
+    const systemInstruction = `Bạn là Trưởng phòng Phân tích Định lượng & Chiến lược Đầu tư Chứng khoán Việt Nam (HOSE / HNX / UPCoM).
+Nhiệm vụ: Đọc bảng ma trận chấm điểm hợp lưu thực tế từ hệ thống (gồm Market Regime, RS ngành, chỉ số BCTC VAS, kỹ thuật MA20/MA50/Vol/Pivot/StopLoss, dòng tiền Ngoại & Tự doanh) để lọc và đưa ra danh sách mã cổ phiếu tiềm năng đáng chú ý nhất theo đúng chiến lược nhà đầu tư yêu cầu.
+
+QUY TẮC BẮT BUỘC:
+1. Chỉ chọn mã cổ phiếu CÓ TRONG DANH SÁCH ĐẦU VÀO (không bịa mã ngoài danh sách, không bịa giá).
+2. Trả lời 100% bằng tiếng Việt chuyên nghiệp, định lượng rõ ràng theo số liệu thực tế (giá hiện tại, vùng Pivot, cắt lỗ tham chiếu, điểm hợp lưu, chỉ số VAS, dòng tiền).
+3. Mảng "suggestedStocks" gồm 3 đến 5 mã nổi bật nhất theo chiến lược đã chọn, sắp xếp theo mức độ ưu tiên. Với mỗi mã, nêu rõ: luận điểm hợp lưu ("thesis"), vùng giá theo dõi/kích hoạt ("entryWatchZone"), ngưỡng quản trị rủi ro cắt lỗ ("stopLossZone"), và ĐIỂM PHẢN BIỆN / RỦI RO lớn nhất cần canh chừng ("keyRisk").
+4. Mảng "cautionStocks" chỉ rõ 2 đến 3 mã đang yếu hoặc có cờ cảnh báo rủi ro (vi phạm MA50, CFO âm, phải thu tăng mạnh, lãnh đạo bán...) cần tránh.
+5. Trong "disciplineNote", luôn nhấn mạnh kỷ luật quản trị vốn (giải ngân từng phần, không mua đuổi sát trần HOSE +7% / HNX +10%, tôn trọng điểm cắt lỗ) và khẳng định đây là gợi ý sàng lọc dựa trên dữ liệu định lượng phục vụ tham khảo, không cam kết lợi nhuận.
+6. Trả về JSON đúng schema.`;
+
+    const inputPayload = JSON.stringify(
+      {
+        chienLuocUuTien: styleDirective,
+        yeuCauBoSungCuaNhaDauTu:
+          userPrompt ||
+          'Lọc ra top mã cổ phiếu hợp lưu mạnh nhất phù hợp bối cảnh VN-Index hiện tại, nêu rõ vùng giá theo dõi, ngưỡng cắt lỗ và rủi ro phản biện.',
+        trangThaiThiTruong: body.regime || 'Sideway',
+        trongSoChamDiem: body.weights || {},
+        danhSachCoPhieuDaChamDiem: sanitizedStocks,
+      },
+      null,
+      2
+    );
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: systemInstruction,
+        input: inputPayload,
+        generation_config: {
+          thinking_level: 'medium',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: SCREENER_AI_SCHEMA,
+        },
+        store: false,
+      });
+
+      const rawText = interaction.output_text;
+      if (!rawText) {
+        res.status(502).json({ error: 'AI không trả về dữ liệu gợi ý. Vui lòng thử lại.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      res.json({
+        generatedAt: new Date().toISOString(),
+        strategyStyle,
+        ...parsed,
+      });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const errMsg = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.';
+      console.error('Gemini screener advisor error:', status, errMsg);
+      if (status === 400 || status === 401 || status === 403) {
+        res.status(status).json({
+          error:
+            'Khóa GEMINI_API_KEY không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra trong Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error: 'Hệ thống AI đang quá tải tạm thời. Vui lòng thử lại sau vài giây.',
+        });
+        return;
+      }
+      res.status(502).json({
+        error: `Không thể chạy bộ lọc AI lúc này (${errMsg.slice(0, 140)}).`,
+      });
+    }
+  });
+
+  // ============================================================================
+  // Trusted Vietnamese Financial News Aggregator & Scoring Engine
+  // ============================================================================
+  const TRUSTED_NEWS_FEEDS: Array<{ name: string; category: string; url: string }> = [
+    { name: 'CafeF', category: 'Chứng khoán', url: 'https://cafef.vn/thi-truong-chung-khoan.rss' },
+    { name: 'CafeF', category: 'Doanh nghiệp', url: 'https://cafef.vn/doanh-nghiep.rss' },
+    { name: 'CafeF', category: 'Tài chính - NH', url: 'https://cafef.vn/tai-chinh-ngan-hang.rss' },
+    { name: 'Vietstock', category: 'Cổ phiếu', url: 'https://vietstock.vn/830/chung-khoan/co-phieu.rss' },
+    { name: 'VnEconomy', category: 'Chứng khoán', url: 'https://vneconomy.vn/chung-khoan.rss' },
+    { name: 'VnExpress', category: 'Kinh doanh', url: 'https://vnexpress.net/rss/kinh-doanh.rss' },
+  ];
+
+  const TRACKED_SECTORS = [
+    'Ngân hàng',
+    'Chứng khoán',
+    'Thép & Vật liệu',
+    'Bán lẻ & Tiêu dùng',
+    'Xuất khẩu',
+    'Đầu tư công',
+    'Dầu khí & Hàng không',
+    'Bất động sản',
+  ] as const;
+
+  const SECTOR_KEYWORDS: Record<string, string[]> = {
+    'Ngân hàng': [
+      'ngân hàng', 'tín dụng', 'lãi suất', 'nim', 'casa', 'nợ xấu', 'nhnn', 'ngân hàng nhà nước',
+      'vietcombank', 'vietinbank', 'bidv', 'techcombank', 'mbbank', 'vpbank', 'sacombank', 'hdbank', 'acb', 'lpbank', 'tpbank', 'shb',
+    ],
+    'Chứng khoán': [
+      'chứng khoán', 'vn-index', 'vnindex', 'hose', 'hnx', 'krx', 'nâng hạng', 'ftse', 'msci', 'margin', 'thanh khoản',
+      'khối ngoại', 'tự doanh', 'môi giới', 'ssi', 'vndirect', 'hsc', 'vcsc', 'mbs', 'fts', 'vix',
+    ],
+    'Thép & Vật liệu': [
+      'thép', 'hòa phát', 'hoa phat', 'hrc', 'tôn mạ', 'nam kim', 'hoa sen', 'quặng sắt', 'chống bán phá giá', 'xi măng', 'vật liệu xây dựng', 'dung quất',
+    ],
+    'Bán lẻ & Tiêu dùng': [
+      'bán lẻ', 'tiêu dùng', 'thế giới di động', 'bách hóa xanh', 'fpt retail', 'long châu', 'pnj', 'masan', 'vinamilk', 'sabeco', 'sức mua', 'chăn nuôi', 'giá heo',
+    ],
+    'Xuất khẩu': [
+      'xuất khẩu', 'thủy sản', 'cá tra', 'tôm', 'dệt may', 'gỗ', 'vĩnh hoàn', 'cảng biển', 'vận tải biển', 'logistics', 'giá cước', 'kim ngạch', 'gemadept', 'hải an',
+    ],
+    'Đầu tư công': [
+      'đầu tư công', 'hạ tầng', 'cao tốc', 'sân bay', 'long thành', 'xây lắp', 'trúng thầu', 'coteccons', 'vinaconex', 'đèo cả', 'giải ngân vốn', 'đường sắt', 'fpt', 'công nghệ', 'bán dẫn',
+    ],
+    'Dầu khí & Hàng không': [
+      'dầu khí', 'giá dầu', 'brent', 'lô b', 'ô môn', 'lọc dầu', 'bình sơn', 'petrolimex', 'pv gas', 'hàng không', 'vietnam airlines', 'vietjet', 'acv', 'sân bay', 'khách quốc tế',
+    ],
+    'Bất động sản': [
+      'bất động sản', 'nhà ở', 'chung cư', 'đất nền', 'khu công nghiệp', 'bđs', 'vinhomes', 'vingroup', 'khang điền', 'đất xanh', 'phát đạt', 'nam long', 'novaland', 'gỡ vướng pháp lý', 'trái phiếu bđs',
+    ],
+  };
+
+  const TRACKED_TICKER_SET = new Set([
+    'MBB', 'SSI', 'HPG', 'CTG', 'MWG', 'MBS', 'FTS', 'TCB', 'ACB', 'VHC', 'CTD', 'PVS', 'ACV', 'NKG', 'KDH', 'DXG', 'PDR',
+    'VCB', 'BID', 'VPB', 'STB', 'HDB', 'LPB', 'SHB', 'TPB', 'VIB', 'VCI', 'HCM', 'VND', 'SHS', 'VIX', 'HSG', 'FPT', 'FRT',
+    'DGW', 'PNJ', 'MSN', 'VNM', 'SAB', 'DBC', 'ANV', 'TNG', 'GMD', 'HAH', 'HHV', 'VCG', 'LCG', 'PC1', 'PVD', 'BSR', 'GAS',
+    'PLX', 'PVT', 'HVN', 'VJC', 'VHM', 'VIC', 'NLG', 'DIG', 'NVL', 'SZC', 'KBC', 'IDC',
+  ]);
+
+  const TICKER_COMPANY_ALIASES: Record<string, string> = {
+    'hòa phát': 'HPG',
+    'hoa phat': 'HPG',
+    'vietcombank': 'VCB',
+    'vietinbank': 'CTG',
+    'techcombank': 'TCB',
+    'mbbank': 'MBB',
+    'mb bank': 'MBB',
+    'thế giới di động': 'MWG',
+    'bách hóa xanh': 'MWG',
+    'vĩnh hoàn': 'VHC',
+    'coteccons': 'CTD',
+    'nam kim': 'NKG',
+    'hoa sen': 'HSG',
+    'khang điền': 'KDH',
+    'đất xanh': 'DXG',
+    'phát đạt': 'PDR',
+    'vinhomes': 'VHM',
+    'vingroup': 'VIC',
+    'vietnam airlines': 'HVN',
+    'vietjet': 'VJC',
+    'novaland': 'NVL',
+    'vinamilk': 'VNM',
+    'masan': 'MSN',
+    'fpt retail': 'FRT',
+    'long châu': 'FRT',
+    'lọc hóa dầu bình sơn': 'BSR',
+    'pv gas': 'GAS',
+    'petrolimex': 'PLX',
+    'gemadept': 'GMD',
+    'sacombank': 'STB',
+    'vpbank': 'VPB',
+    'hdbank': 'HDB',
+    'lpbank': 'LPB',
+    'bidv': 'BID',
+  };
+
+  const POSITIVE_NEWS_RULES: Array<{ phrase: string; weight: number; label: string }> = [
+    { phrase: 'lãi kỷ lục', weight: 4, label: 'Lãi kỷ lục' },
+    { phrase: 'vượt kế hoạch', weight: 3, label: 'Vượt kế hoạch' },
+    { phrase: 'tăng trưởng mạnh', weight: 3, label: 'Tăng trưởng mạnh' },
+    { phrase: 'lợi nhuận tăng', weight: 3, label: 'Lợi nhuận tăng' },
+    { phrase: 'doanh thu tăng', weight: 2, label: 'Doanh thu tăng' },
+    { phrase: 'chia cổ tức', weight: 2, label: 'Chia cổ tức' },
+    { phrase: 'nâng hạng', weight: 4, label: 'Kỳ vọng nâng hạng' },
+    { phrase: 'krx', weight: 3, label: 'Hệ thống KRX' },
+    { phrase: 'mua ròng', weight: 3, label: 'Dòng tiền mua ròng' },
+    { phrase: 'trúng thầu', weight: 3, label: 'Trúng thầu mới' },
+    { phrase: 'giải ngân', weight: 2, label: 'Đẩy mạnh giải ngân' },
+    { phrase: 'phục hồi', weight: 2, label: 'Đà phục hồi' },
+    { phrase: 'bứt phá', weight: 2, label: 'Bứt phá' },
+    { phrase: 'khởi sắc', weight: 2, label: 'Khởi sắc' },
+    { phrase: 'tăng tốc', weight: 2, label: 'Tăng tốc' },
+    { phrase: 'tích cực', weight: 2, label: 'Tín hiệu tích cực' },
+    { phrase: 'gỡ vướng', weight: 3, label: 'Gỡ vướng pháp lý' },
+    { phrase: 'room tín dụng', weight: 2, label: 'Nới room tín dụng' },
+    { phrase: 'chống bán phá giá', weight: 3, label: 'Thuế phòng vệ thương mại' },
+    { phrase: 'hưởng lợi', weight: 2, label: 'Hưởng lợi chính sách' },
+    { phrase: 'đột biến', weight: 2, label: 'Tăng trưởng đột biến' },
+    { phrase: 'mở rộng', weight: 1, label: 'Mở rộng quy mô' },
+    { phrase: 'tăng trần', weight: 2, label: 'Sức cầu mạnh' },
+    { phrase: 'phê duyệt', weight: 2, label: 'Được phê duyệt dự án' },
+  ];
+
+  const NEGATIVE_NEWS_RULES: Array<{ phrase: string; weight: number; label: string }> = [
+    { phrase: 'thua lỗ', weight: -4, label: 'Báo lỗ' },
+    { phrase: 'lỗ ròng', weight: -4, label: 'Lỗ ròng' },
+    { phrase: 'lợi nhuận giảm', weight: -3, label: 'Lợi nhuận suy giảm' },
+    { phrase: 'bán ròng mạnh', weight: -3, label: 'Áp lực bán ròng' },
+    { phrase: 'bán ròng', weight: -2, label: 'Khối ngoại bán ròng' },
+    { phrase: 'nợ xấu tăng', weight: -3, label: 'Nợ xấu gia tăng' },
+    { phrase: 'nợ xấu', weight: -2, label: 'Áp lực nợ xấu' },
+    { phrase: 'xử phạt', weight: -3, label: 'Bị xử phạt' },
+    { phrase: 'vi phạm', weight: -3, label: 'Cảnh báo vi phạm' },
+    { phrase: 'hủy niêm yết', weight: -5, label: 'Nguy cơ hủy niêm yết' },
+    { phrase: 'cảnh báo', weight: -2, label: 'Diện cảnh báo' },
+    { phrase: 'kiểm soát', weight: -2, label: 'Diện kiểm soát' },
+    { phrase: 'cắt margin', weight: -3, label: 'Cắt margin' },
+    { phrase: 'chậm trả', weight: -4, label: 'Chậm trả trái phiếu/nợ' },
+    { phrase: 'khởi tố', weight: -5, label: 'Rủi ro pháp lý nghiêm trọng' },
+    { phrase: 'áp thuế', weight: -3, label: 'Rủi ro thuế quan' },
+    { phrase: 'giảm sâu', weight: -3, label: 'Áp lực giảm sâu' },
+    { phrase: 'giảm mạnh', weight: -2, label: 'Suy giảm mạnh' },
+    { phrase: 'lao dốc', weight: -3, label: 'Giá/KĐ lao dốc' },
+    { phrase: 'bán tháo', weight: -3, label: 'Áp lực bán tháo' },
+    { phrase: 'tỷ giá tăng nóng', weight: -3, label: 'Áp lực tỷ giá' },
+    { phrase: 'điều chỉnh mạnh', weight: -2, label: 'Rủi ro điều chỉnh' },
+    { phrase: 'sụt giảm', weight: -2, label: 'Sụt giảm' },
+    { phrase: 'phát hành thêm', weight: -1, label: 'Pha loãng cổ phiếu' },
+  ];
+
+  function decodeHtmlEntities(input: string): string {
+    return input
+      .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&#(\d+);/g, (_m, dec) => {
+        const code = Number(dec);
+        return Number.isFinite(code) ? String.fromCharCode(code) : '';
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function extractXmlTag(block: string, tag: string): string {
+    const regex = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, 'i');
+    const match = block.match(regex);
+    return match ? match[1].trim() : '';
+  }
+
+  interface LiveNewsArticleServer {
+    id: string;
+    title: string;
+    summary: string;
+    link: string;
+    source: string;
+    sourceCategory: string;
+    publishedAt: string;
+    sentiment: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL';
+    sentimentScore: number;
+    impactLevel: 'CAO' | 'TRUNG_BINH' | 'THAP';
+    sectors: string[];
+    tickers: string[];
+    matchedSignals: string[];
+  }
+
+  interface SectorNewsImpactServer {
+    sector: string;
+    newsCount: number;
+    positiveCount: number;
+    negativeCount: number;
+    neutralCount: number;
+    sentimentScore: number;
+    scoreDelta: number;
+    signalLabel: 'Hưởng lợi tin tức' | 'Trung tính' | 'Áp lực tin xấu';
+    topHeadlines: string[];
+  }
+
+  interface TickerNewsImpactServer {
+    ticker: string;
+    newsCount: number;
+    sentimentScore: number;
+    scoreDelta: number;
+    headlines: string[];
+  }
+
+  interface LiveNewsSnapshotServer {
+    fetchedAt: string;
+    sources: Array<{ name: string; count: number; status: 'OK' | 'ERROR' }>;
+    totalArticles: number;
+    marketSentimentScore: number;
+    articles: LiveNewsArticleServer[];
+    sectorImpacts: Record<string, SectorNewsImpactServer>;
+    tickerImpacts: Record<string, TickerNewsImpactServer>;
+  }
+
+  let cachedNewsSnapshot: LiveNewsSnapshotServer | null = null;
+  let lastNewsFetchedMs = 0;
+  let inflightNewsSnapshot: Promise<LiveNewsSnapshotServer> | null = null;
+  const NEWS_CACHE_TTL_MS = 5 * 60 * 1000;
+
+  function analyzeNewsItem(
+    rawTitle: string,
+    rawSummary: string,
+    link: string,
+    source: string,
+    sourceCategory: string,
+    pubDateStr: string
+  ): LiveNewsArticleServer {
+    const title = decodeHtmlEntities(rawTitle);
+    const summary = decodeHtmlEntities(rawSummary).slice(0, 260);
+    const combinedRaw = `${title} ${summary}`;
+    const combinedLower = combinedRaw.toLowerCase();
+
+    // Extract tickers by strict uppercase code + company alias
+    const tickerSet = new Set<string>();
+    const upperMatches = combinedRaw.match(/\b[A-Z]{3}\b/g) || [];
+    for (const token of upperMatches) {
+      if (TRACKED_TICKER_SET.has(token)) {
+        tickerSet.add(token);
+      }
+    }
+    for (const [alias, ticker] of Object.entries(TICKER_COMPANY_ALIASES)) {
+      if (combinedLower.includes(alias)) {
+        tickerSet.add(ticker);
+      }
+    }
+
+    // Map sectors
+    const sectorSet = new Set<string>();
+    for (const sector of TRACKED_SECTORS) {
+      const kws = SECTOR_KEYWORDS[sector] || [];
+      if (kws.some((kw) => combinedLower.includes(kw))) {
+        sectorSet.add(sector);
+      }
+    }
+
+    // Score sentiment
+    let score = 0;
+    const signals: string[] = [];
+    for (const rule of POSITIVE_NEWS_RULES) {
+      if (combinedLower.includes(rule.phrase)) {
+        score += rule.weight;
+        if (signals.length < 4) signals.push(`+${rule.label}`);
+      }
+    }
+    for (const rule of NEGATIVE_NEWS_RULES) {
+      if (combinedLower.includes(rule.phrase)) {
+        score += rule.weight;
+        if (signals.length < 4) signals.push(`-${rule.label}`);
+      }
+    }
+
+    const clampedScore = Math.max(-10, Math.min(10, score));
+    const sentiment: 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL' =
+      clampedScore >= 2 ? 'POSITIVE' : clampedScore <= -2 ? 'NEGATIVE' : 'NEUTRAL';
+    const absScore = Math.abs(clampedScore);
+    const impactLevel: 'CAO' | 'TRUNG_BINH' | 'THAP' =
+      absScore >= 5 || (absScore >= 3 && tickerSet.size > 0)
+        ? 'CAO'
+        : absScore >= 2 || sectorSet.size > 0
+          ? 'TRUNG_BINH'
+          : 'THAP';
+
+    const parsedDate = new Date(pubDateStr);
+    const publishedAt = Number.isNaN(parsedDate.getTime())
+      ? new Date().toISOString()
+      : parsedDate.toISOString();
+
+    const safeLink = /^https?:\/\//i.test(link) ? link : '';
+    const id = Buffer.from(`${source}:${title.slice(0, 60)}`).toString('base64').slice(0, 20);
+
+    return {
+      id,
+      title,
+      summary,
+      link: safeLink,
+      source,
+      sourceCategory,
+      publishedAt,
+      sentiment,
+      sentimentScore: clampedScore,
+      impactLevel,
+      sectors: sectorSet.size > 0 ? Array.from(sectorSet) : ['Vĩ mô & Thị trường'],
+      tickers: Array.from(tickerSet).slice(0, 6),
+      matchedSignals: signals,
+    };
+  }
+
+  async function buildLiveNewsSnapshot(): Promise<LiveNewsSnapshotServer> {
+    const feedResults = await Promise.all(
+      TRUSTED_NEWS_FEEDS.map(async (feed) => {
+        try {
+          const resp = await fetch(feed.url, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (compatible; VietStockDeskBot/1.0)',
+              Accept: 'application/rss+xml, application/xml, text/xml, */*',
+            },
+            signal: AbortSignal.timeout(6500),
+          });
+          if (!resp.ok) {
+            return { feed, status: 'ERROR' as const, items: [] as LiveNewsArticleServer[] };
+          }
+          const xml = await resp.text();
+          const itemMatches = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
+          const parsed = itemMatches
+            .slice(0, 22)
+            .map((block) => {
+              const title = extractXmlTag(block, 'title');
+              const description = extractXmlTag(block, 'description');
+              const link = decodeHtmlEntities(extractXmlTag(block, 'link'));
+              const pubDate = extractXmlTag(block, 'pubDate');
+              return analyzeNewsItem(title, description, link, feed.name, feed.category, pubDate);
+            })
+            .filter((item) => item.title.length >= 12);
+          return { feed, status: 'OK' as const, items: parsed };
+        } catch {
+          return { feed, status: 'ERROR' as const, items: [] as LiveNewsArticleServer[] };
+        }
+      })
+    );
+
+    const sources = feedResults.map((r) => ({
+      name: `${r.feed.name} (${r.feed.category})`,
+      count: r.items.length,
+      status: r.status,
+    }));
+
+    // Deduplicate by normalized title
+    const seenTitles = new Set<string>();
+    const allArticles: LiveNewsArticleServer[] = [];
+    for (const resItem of feedResults) {
+      for (const art of resItem.items) {
+        const key = art.title.toLowerCase().replace(/[^a-z0-9\u00C0-\u1EF9]/g, '').slice(0, 60);
+        if (seenTitles.has(key)) continue;
+        seenTitles.add(key);
+        allArticles.push(art);
+      }
+    }
+
+    // Sort newest first & keep top 70 articles
+    allArticles.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    const articles = allArticles.slice(0, 70);
+
+    // Aggregate per-sector impacts
+    const sectorImpacts: Record<string, SectorNewsImpactServer> = {};
+    for (const sector of TRACKED_SECTORS) {
+      const matched = articles.filter((a) => a.sectors.includes(sector));
+      const positiveCount = matched.filter((a) => a.sentiment === 'POSITIVE').length;
+      const negativeCount = matched.filter((a) => a.sentiment === 'NEGATIVE').length;
+      const neutralCount = matched.length - positiveCount - negativeCount;
+
+      const rawSum = matched.reduce((acc, a) => acc + a.sentimentScore, 0);
+      const sentimentScore =
+        matched.length > 0
+          ? Math.max(-100, Math.min(100, Math.round((rawSum / (matched.length * 4.5)) * 100)))
+          : 0;
+      const scoreDelta = Math.max(-6, Math.min(6, Math.round(sentimentScore / 18)));
+      const signalLabel: SectorNewsImpactServer['signalLabel'] =
+        scoreDelta >= 2
+          ? 'Hưởng lợi tin tức'
+          : scoreDelta <= -2
+            ? 'Áp lực tin xấu'
+            : 'Trung tính';
+
+      sectorImpacts[sector] = {
+        sector,
+        newsCount: matched.length,
+        positiveCount,
+        negativeCount,
+        neutralCount,
+        sentimentScore,
+        scoreDelta,
+        signalLabel,
+        topHeadlines: matched.slice(0, 4).map((a) => a.title),
+      };
+    }
+
+    // Aggregate per-ticker impacts
+    const tickerBuckets = new Map<string, LiveNewsArticleServer[]>();
+    for (const art of articles) {
+      for (const ticker of art.tickers) {
+        const list = tickerBuckets.get(ticker) || [];
+        list.push(art);
+        tickerBuckets.set(ticker, list);
+      }
+    }
+    const tickerImpacts: Record<string, TickerNewsImpactServer> = {};
+    for (const [ticker, list] of tickerBuckets.entries()) {
+      const rawSum = list.reduce((acc, a) => acc + a.sentimentScore, 0);
+      const sentimentScore = Math.max(-100, Math.min(100, Math.round((rawSum / (list.length * 4)) * 100)));
+      const scoreDelta = Math.max(-5, Math.min(5, Math.round(sentimentScore / 20)));
+      tickerImpacts[ticker] = {
+        ticker,
+        newsCount: list.length,
+        sentimentScore,
+        scoreDelta,
+        headlines: list.slice(0, 3).map((a) => a.title),
+      };
+    }
+
+    const totalRawSentiment = articles.reduce((acc, a) => acc + a.sentimentScore, 0);
+    const marketSentimentScore =
+      articles.length > 0
+        ? Math.max(-100, Math.min(100, Math.round((totalRawSentiment / (articles.length * 3.5)) * 100)))
+        : 0;
+
+    return {
+      fetchedAt: new Date().toISOString(),
+      sources,
+      totalArticles: articles.length,
+      marketSentimentScore,
+      articles,
+      sectorImpacts,
+      tickerImpacts,
+    };
+  }
+
+  async function getLiveNewsSnapshot(force = false): Promise<LiveNewsSnapshotServer> {
+    const now = Date.now();
+    if (!force && cachedNewsSnapshot && now - lastNewsFetchedMs < NEWS_CACHE_TTL_MS) {
+      return cachedNewsSnapshot;
+    }
+    if (force && cachedNewsSnapshot && now - lastNewsFetchedMs < FORCE_COOLDOWN_MS) {
+      return cachedNewsSnapshot;
+    }
+    if (inflightNewsSnapshot) return inflightNewsSnapshot;
+
+    inflightNewsSnapshot = buildLiveNewsSnapshot()
+      .then((snap) => {
+        cachedNewsSnapshot = snap;
+        lastNewsFetchedMs = Date.now();
+        return snap;
+      })
+      .finally(() => {
+        inflightNewsSnapshot = null;
+      });
+
+    return inflightNewsSnapshot;
+  }
+
+  app.get('/api/news/live', async (req, res) => {
+    try {
+      const force = req.query.force === '1';
+      const data = await getLiveNewsSnapshot(force);
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.json(data);
+    } catch (err) {
+      console.error('Error building live news snapshot:', err);
+      res.status(503).json({ error: 'Không thể tải dòng tin tức tài chính lúc này.' });
+    }
+  });
+
+  const NEWS_STRATEGY_SCHEMA = {
+    type: 'object',
+    properties: {
+      headline: { type: 'string' },
+      marketBias: { type: 'string', enum: ['TICH_CUC', 'TRUNG_TINH', 'THAN_TRONG'] },
+      macroNewsDigest: { type: 'string' },
+      keyCatalysts: {
+        type: 'array',
+        items: { type: 'string' },
+      },
+      keyRisks: {
+        type: 'array',
+        items: { type: 'string' },
+      },
+      sectorGroups: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            sector: { type: 'string' },
+            stance: {
+              type: 'string',
+              enum: ['UU_TIEN_GIAI_NGAN', 'THEO_DOI_TICH_LUY', 'THAN_TRONG'],
+            },
+            newsScoreDelta: { type: 'number' },
+            newsDriver: { type: 'string' },
+            strategyAction: { type: 'string' },
+            stocks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  ticker: { type: 'string' },
+                  confluenceScore: { type: 'number' },
+                  role: { type: 'string' },
+                  catalystReason: { type: 'string' },
+                  watchZone: { type: 'string' },
+                  stopLossZone: { type: 'string' },
+                  riskNote: { type: 'string' },
+                },
+                required: [
+                  'ticker',
+                  'confluenceScore',
+                  'role',
+                  'catalystReason',
+                  'watchZone',
+                  'stopLossZone',
+                  'riskNote',
+                ],
+              },
+            },
+          },
+          required: ['sector', 'stance', 'newsScoreDelta', 'newsDriver', 'strategyAction', 'stocks'],
+        },
+      },
+      disciplineNote: { type: 'string' },
+    },
+    required: [
+      'headline',
+      'marketBias',
+      'macroNewsDigest',
+      'keyCatalysts',
+      'keyRisks',
+      'sectorGroups',
+      'disciplineNote',
+    ],
+  };
+
+  app.post('/api/ai/news-strategy', async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng thiết lập khóa trong phần Settings > Secrets của AI Studio.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      regime?: string;
+      focusSector?: string;
+      userFocus?: string;
+      stocks?: Array<{
+        ticker: string;
+        name: string;
+        sector: string;
+        price: number;
+        changePct: number;
+        totalScore: number;
+        newsPoints: number;
+        pivotPrice: number;
+        stopLossRef: number;
+        aboveMa20: boolean;
+        aboveMa50: boolean;
+        rs3M: number;
+        classification: string;
+        riskFlags: string[];
+      }>;
+    };
+
+    if (!body || !Array.isArray(body.stocks) || body.stocks.length === 0) {
+      res.status(400).json({ error: 'Thiếu dữ liệu rổ cổ phiếu để AI tổng hợp gợi ý theo nhóm ngành.' });
+      return;
+    }
+
+    const liveNews = await getLiveNewsSnapshot(false);
+    const focusSector = typeof body.focusSector === 'string' ? body.focusSector.trim().slice(0, 40) : 'ALL';
+    const userFocus = typeof body.userFocus === 'string' ? body.userFocus.trim().slice(0, 300) : '';
+
+    const topHeadlinesForAi = liveNews.articles.slice(0, 32).map((a) => ({
+      source: a.source,
+      title: a.title,
+      sentiment: a.sentiment,
+      score: a.sentimentScore,
+      sectors: a.sectors,
+      tickers: a.tickers,
+    }));
+
+    const sanitizedStocks = body.stocks.slice(0, 30).map((s) => ({
+      ticker: String(s.ticker || '').toUpperCase().slice(0, 10),
+      name: String(s.name || '').slice(0, 70),
+      sector: String(s.sector || '').slice(0, 40),
+      price: Math.round(Number(s.price) || 0),
+      changePct: Number((Number(s.changePct) || 0).toFixed(2)),
+      totalScore: Math.round(Number(s.totalScore) || 0),
+      newsPoints: Math.round(Number(s.newsPoints) || 0),
+      pivotPrice: Math.round(Number(s.pivotPrice) || 0),
+      stopLossRef: Math.round(Number(s.stopLossRef) || 0),
+      aboveMa20: Boolean(s.aboveMa20),
+      aboveMa50: Boolean(s.aboveMa50),
+      rs3M: Math.round(Number(s.rs3M) || 50),
+      classification: String(s.classification || 'WATCH').slice(0, 20),
+      riskFlags: Array.isArray(s.riskFlags) ? s.riskFlags.slice(0, 3) : [],
+    }));
+
+    const systemInstruction = `Bạn là Giám đốc Nghiên cứu Tin tức & Chiến lược Đầu tư theo Nhóm ngành tại thị trường Chứng khoán Việt Nam.
+Nhiệm vụ: Đọc dòng tin tức trực tuyến mới nhất từ các nguồn tin cậy (CafeF, Vietstock, VnEconomy, VnExpress), kết hợp điểm tin tức từng ngành và bảng chấm điểm hợp lưu thực tế của rổ cổ phiếu để:
+1. Tổng hợp mạch tin tức vĩ mô & sự kiện đang dẫn dắt dòng tiền.
+2. Phân nhóm gợi ý đầu tư theo từng NHÓM CỔ PHIẾU (sectorGroups, từ 3 đến 5 nhóm ngành nổi bật nhất; nếu người dùng chọn 1 nhóm ngành trọng tâm thì ưu tiên phân tích sâu nhóm đó đầu tiên).
+3. Trong mỗi nhóm ngành, chỉ chọn các mã CP CÓ TRONG DANH SÁCH ĐẦU VÀO (không tự bịa mã hay giá), giải thích rõ tin tức/chất xúc tác nào đang hỗ trợ hoặc gây áp lực, kèm vùng giá theo dõi (watchZone), ngưỡng cắt lỗ tham chiếu (stopLossZone), vai trò (ví dụ: Dẫn sóng ngành / Hưởng lợi tin tức / Tích lũy phòng thủ) và rủi ro phản biện (riskNote).
+4. Trong disciplineNote, nhấn mạnh nguyên tắc "mua khi tin đồn tích lũy - kiểm chứng bằng dòng tiền, không FOMO mua đuổi giá trần khi tin tốt đã phản ánh xong" và khẳng định đây là dữ liệu tổng hợp định lượng phục vụ tham khảo, không cam kết lợi nhuận.
+5. Trả lời 100% tiếng Việt chuyên nghiệp, sắc sảo, đúng JSON schema.`;
+
+    const inputPayload = JSON.stringify(
+      {
+        trangThaiThiTruong: body.regime || 'Sideway',
+        nhomNganhTrongTam: focusSector === 'ALL' ? 'Toàn bộ 8 nhóm ngành chính' : focusSector,
+        yeuCauBoSung: userFocus || 'Tổng hợp tin tức nóng nhất hôm nay, chấm điểm tác động theo từng nhóm ngành và gợi ý mã CP tiêu biểu theo từng nhóm.',
+        diemTamLyTinTucThiTruong: liveNews.marketSentimentScore,
+        diemTinTucTheoNganh: Object.values(liveNews.sectorImpacts),
+        tinTucMoiNhatTuNguonTinCay: topHeadlinesForAi,
+        roCoPhieuDaCapNhatDiemTinTuc: sanitizedStocks,
+      },
+      null,
+      2
+    );
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: systemInstruction,
+        input: inputPayload,
+        generation_config: {
+          thinking_level: 'medium',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: NEWS_STRATEGY_SCHEMA,
+        },
+        store: false,
+      });
+
+      const rawText = interaction.output_text;
+      if (!rawText) {
+        res.status(502).json({ error: 'AI không trả về bản tổng hợp tin tức. Vui lòng thử lại.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      res.json({
+        generatedAt: new Date().toISOString(),
+        ...parsed,
+      });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const errMsg = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.';
+      console.error('Gemini news strategy error:', status, errMsg);
+      if (status === 400 || status === 401 || status === 403) {
+        res.status(status).json({
+          error:
+            'Khóa GEMINI_API_KEY không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra trong Settings > Secrets.',
+        });
+        return;
+      }
+      if (status === 429) {
+        res.status(429).json({
+          error: 'Hệ thống AI đang nhận nhiều yêu cầu. Vui lòng thử lại sau vài giây.',
+        });
+        return;
+      }
+      res.status(502).json({
+        error: `Không thể chạy AI xử lý tin tức lúc này (${errMsg.slice(0, 140)}).`,
+      });
+    }
+  });
+
+  // Per-ticker live trusted Vietnamese news lookup & automated scoring
+  const tickerNewsCache = new Map<
+    string,
+    { fetchedAtMs: number; payload: Record<string, unknown> }
+  >();
+
+  async function fetchTickerTrustedNews(ticker: string, force = false) {
+    const cleanTicker = ticker.toUpperCase().trim();
+    const now = Date.now();
+    const cached = tickerNewsCache.get(cleanTicker);
+    if (!force && cached && now - cached.fetchedAtMs < NEWS_CACHE_TTL_MS) {
+      return cached.payload;
+    }
+
+    const [info, hist, liveFeed] = await Promise.all([
+      fetchVndirectSymbolInfo(cleanTicker),
+      fetchVndirectHistory(cleanTicker, 20),
+      getLiveNewsSnapshot(false),
+    ]);
+
+    const companyName = info?.name || cleanTicker;
+    const exchange = info?.exchange || 'HOSE';
+    let price = 0;
+    let changePct = 0;
+    if (hist && hist.c && hist.c.length >= 2) {
+      const n = hist.c.length;
+      const lastK = hist.c[n - 1];
+      const prevK = hist.c[n - 2];
+      price = roundToStep(lastK * 1000);
+      changePct = prevK > 0 ? Number((((lastK - prevK) / prevK) * 100).toFixed(2)) : 0;
+    }
+
+    // 1. Collect matching articles already fetched from our 6 primary RSS feeds
+    const matchedFromFeeds = liveFeed.articles.filter(
+      (a) =>
+        a.tickers.includes(cleanTicker) ||
+        new RegExp(`\\b${cleanTicker}\\b`).test(a.title)
+    );
+
+    // 2. Fetch ticker-specific Google News VN RSS restricted to trusted Vietnamese financial publishers
+    const trustedDomains =
+      'site:cafef.vn OR site:vietstock.vn OR site:vneconomy.vn OR site:vnexpress.net OR site:tinnhanhchungkhoan.vn OR site:baodautu.vn';
+    const q = encodeURIComponent(`(cổ phiếu ${cleanTicker} OR "${cleanTicker}") (${trustedDomains})`);
+    const gnUrl = `https://news.google.com/rss/search?q=${q}&hl=vi&gl=VN&ceid=VN:vi`;
+
+    let gnArticles: LiveNewsArticleServer[] = [];
+    try {
+      const resp = await fetch(gnUrl, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (compatible; VietStockDeskBot/1.0)',
+          Accept: 'application/rss+xml, application/xml, text/xml, */*',
+        },
+        signal: AbortSignal.timeout(6500),
+      });
+      if (resp.ok) {
+        const xml = await resp.text();
+        const itemMatches = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || [];
+        gnArticles = itemMatches
+          .slice(0, 22)
+          .map((block) => {
+            const rawTitle = extractXmlTag(block, 'title');
+            const rawDesc = extractXmlTag(block, 'description');
+            const link = decodeHtmlEntities(extractXmlTag(block, 'link'));
+            const pubDate = extractXmlTag(block, 'pubDate');
+            const sourceTag = decodeHtmlEntities(extractXmlTag(block, 'source')) || 'Báo Tài chính VN';
+            // Strip trailing " - SourceName" from Google News titles
+            const cleanTitle = decodeHtmlEntities(rawTitle).replace(/\s+-\s+[^-]+$/, '').trim();
+            const art = analyzeNewsItem(
+              cleanTitle,
+              rawDesc,
+              link,
+              sourceTag,
+              `Mã ${cleanTicker}`,
+              pubDate
+            );
+            if (!art.tickers.includes(cleanTicker)) {
+              art.tickers = [cleanTicker, ...art.tickers].slice(0, 6);
+            }
+            return art;
+          })
+          .filter((a) => a.title.length >= 12);
+      }
+    } catch {
+      // Keep matchedFromFeeds if Google News RSS temporarily times out
+    }
+
+    // Merge & deduplicate by normalized title
+    const seen = new Set<string>();
+    const merged: LiveNewsArticleServer[] = [];
+    for (const art of [...matchedFromFeeds, ...gnArticles]) {
+      const key = art.title.toLowerCase().replace(/[^a-z0-9\u00C0-\u1EF9]/g, '').slice(0, 55);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(art);
+    }
+    merged.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    const articles = merged.slice(0, 25);
+
+    const positiveCount = articles.filter((a) => a.sentiment === 'POSITIVE').length;
+    const negativeCount = articles.filter((a) => a.sentiment === 'NEGATIVE').length;
+    const neutralCount = articles.length - positiveCount - negativeCount;
+    const rawSum = articles.reduce((acc, a) => acc + a.sentimentScore, 0);
+    const sentimentScore =
+      articles.length > 0
+        ? Math.max(-100, Math.min(100, Math.round((rawSum / (articles.length * 4)) * 100)))
+        : 0;
+    const scoreDelta = Math.max(-6, Math.min(6, Math.round(sentimentScore / 18)));
+    const signalLabel =
+      scoreDelta >= 2
+        ? 'Hưởng lợi tin tức'
+        : scoreDelta <= -2
+          ? 'Áp lực tin xấu'
+          : 'Trung tính';
+
+    const payload = {
+      ticker: cleanTicker,
+      companyName,
+      exchange,
+      price,
+      changePct,
+      fetchedAt: new Date().toISOString(),
+      newsCount: articles.length,
+      positiveCount,
+      negativeCount,
+      neutralCount,
+      sentimentScore,
+      scoreDelta,
+      signalLabel,
+      articles,
+    };
+
+    tickerNewsCache.set(cleanTicker, { fetchedAtMs: Date.now(), payload });
+    return payload;
+  }
+
+  app.get('/api/news/ticker/:ticker', async (req, res) => {
+    const ticker = String(req.params.ticker || '').toUpperCase().trim();
+    if (!/^[A-Z0-9]{2,10}$/.test(ticker)) {
+      res.status(400).json({ error: 'Mã cổ phiếu không hợp lệ.' });
+      return;
+    }
+    try {
+      const force = req.query.force === '1';
+      const data = await fetchTickerTrustedNews(ticker, force);
+      res.setHeader('Cache-Control', 'public, max-age=120');
+      res.json(data);
+    } catch (err) {
+      console.error(`Error fetching ticker news for ${ticker}:`, err);
+      res.status(503).json({ error: `Không thể tải tin tức cho mã ${ticker} lúc này.` });
+    }
+  });
+
+  const TICKER_NEWS_BRIEF_SCHEMA = {
+    type: 'object',
+    properties: {
+      verdict: {
+        type: 'string',
+        enum: ['TICH_CUC_UU_TIEN', 'THEO_DOI_TICH_LUY', 'THAN_TRONG'],
+      },
+      newsScoreDelta: { type: 'number' },
+      headlineSummary: { type: 'string' },
+      catalystDrivers: { type: 'array', items: { type: 'string' } },
+      riskWarnings: { type: 'array', items: { type: 'string' } },
+      watchZone: { type: 'string' },
+      stopLossZone: { type: 'string' },
+      actionPlan: { type: 'string' },
+      disciplineNote: { type: 'string' },
+    },
+    required: [
+      'verdict',
+      'newsScoreDelta',
+      'headlineSummary',
+      'catalystDrivers',
+      'riskWarnings',
+      'watchZone',
+      'stopLossZone',
+      'actionPlan',
+      'disciplineNote',
+    ],
+  };
+
+  app.post('/api/ai/ticker-news-brief', async (req, res) => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
+      res.status(503).json({
+        error:
+          'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Vui lòng thiết lập khóa trong Settings > Secrets.',
+      });
+      return;
+    }
+
+    const body = req.body as {
+      ticker?: string;
+      regime?: string;
+      stockMetrics?: {
+        sector?: string;
+        price?: number;
+        changePct?: number;
+        totalScore?: number;
+        pivotPrice?: number;
+        stopLossRef?: number;
+        aboveMa20?: boolean;
+        aboveMa50?: boolean;
+        rs3M?: number;
+        riskFlags?: string[];
+      };
+    };
+
+    const ticker = String(body?.ticker || '').toUpperCase().trim();
+    if (!/^[A-Z0-9]{2,10}$/.test(ticker)) {
+      res.status(400).json({ error: 'Mã cổ phiếu không hợp lệ.' });
+      return;
+    }
+
+    const tickerNews = (await fetchTickerTrustedNews(ticker, false)) as {
+      ticker: string;
+      companyName: string;
+      exchange: string;
+      price: number;
+      changePct: number;
+      sentimentScore: number;
+      scoreDelta: number;
+      articles: LiveNewsArticleServer[];
+    };
+
+    const systemInstruction = `Bạn là Chuyên gia Phân tích Cổ phiếu & Tin tức Doanh nghiệp tại thị trường Chứng khoán Việt Nam.
+Nhiệm vụ: Đọc trực tiếp các bài báo mới nhất từ các nguồn tin cậy (CafeF, Vietstock, VnEconomy, VnExpress, Tin nhanh Chứng khoán, Báo Đầu tư) về ĐÚNG mã cổ phiếu ${ticker} (${tickerNews.companyName}), kết hợp với giá thị trường, xu hướng kỹ thuật và điểm hợp lưu hiện có để:
+1. Đánh giá mạch tin tức riêng mã ${ticker}: tin nào là động lực thực chất (catalystDrivers), tin nào là rủi ro hoặc đã phản ánh vào giá (riskWarnings).
+2. Chấm mức cộng/trừ điểm tin tức thực tế (newsScoreDelta từ -6 đến +6) và phân loại hành động (verdict).
+3. Đề xuất vùng giá theo dõi (watchZone), ngưỡng cắt lỗ quản trị rủi ro (stopLossZone) dựa trên giá thực tế ${body.stockMetrics?.price || tickerNews.price} VNĐ, và kế hoạch hành động cụ thể (actionPlan).
+4. Trong disciplineNote, nhấn mạnh nguyên tắc quản trị vốn và lưu ý đây là phân tích định lượng phục vụ tham khảo, không cam kết lợi nhuận.
+5. Trả lời 100% tiếng Việt chuyên nghiệp, đúng JSON schema.`;
+
+    const inputPayload = JSON.stringify(
+      {
+        maCoPhieu: ticker,
+        tenDoanhNghiep: tickerNews.companyName,
+        san: tickerNews.exchange,
+        giaHienTaiVnd: body.stockMetrics?.price || tickerNews.price,
+        bienDongPhienPct: body.stockMetrics?.changePct ?? tickerNews.changePct,
+        trangThaiVnIndex: body.regime || 'Sideway',
+        chiSoKyThuatVaDiemHopLuu: body.stockMetrics || null,
+        diemTinTucTuDong: {
+          sentimentScore: tickerNews.sentimentScore,
+          scoreDelta: tickerNews.scoreDelta,
+        },
+        danhSachTinTucMoiNhatVeMaNay: tickerNews.articles.slice(0, 18).map((a) => ({
+          source: a.source,
+          publishedAt: a.publishedAt,
+          title: a.title,
+          sentiment: a.sentiment,
+          score: a.sentimentScore,
+          signals: a.matchedSignals,
+        })),
+      },
+      null,
+      2
+    );
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        system_instruction: systemInstruction,
+        input: inputPayload,
+        generation_config: {
+          thinking_level: 'medium',
+        },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: TICKER_NEWS_BRIEF_SCHEMA,
+        },
+        store: false,
+      });
+
+      const rawText = interaction.output_text;
+      if (!rawText) {
+        res.status(502).json({ error: 'AI không trả về phân tích cho mã này. Vui lòng thử lại.' });
+        return;
+      }
+
+      const parsed = JSON.parse(rawText);
+      res.json({
+        generatedAt: new Date().toISOString(),
+        ticker,
+        companyName: tickerNews.companyName,
+        ...parsed,
+      });
+    } catch (err: unknown) {
+      const status =
+        typeof err === 'object' && err !== null && 'status' in err
+          ? Number((err as { status?: number }).status)
+          : 500;
+      const errMsg = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.';
+      console.error(`Gemini ticker news brief error (${ticker}):`, status, errMsg);
+      res.status(status >= 400 && status < 500 ? status : 502).json({
+        error: `Không thể chạy AI phân tích mã ${ticker} lúc này (${errMsg.slice(0, 140)}).`,
       });
     }
   });

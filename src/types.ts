@@ -9,6 +9,7 @@ export type NavTab =
   | 'overview'
   | 'macro'
   | 'flow'
+  | 'news'
   | 'fundamental'
   | 'screener'
   | 'portfolio'
@@ -132,6 +133,8 @@ export interface ScoredStock extends StockRecord {
   sectorPoints: number;
   fundamentalPoints: number;
   technicalPoints: number;
+  newsPoints: number;
+  newsCount: number;
   totalScore: number;
   classification: WatchlistBucket;
   distanceToStopPct: number;
@@ -256,9 +259,14 @@ export interface LiveGoldSnapshot {
   worldVndPerLuong: number;
   worldVndPerChi: number;
   sjcVndPerLuong: number;
+  sjcSellVndPerLuong: number;
   sjcVndPerChi: number;
+  sjcSellVndPerChi: number;
   ring9999VndPerLuong: number;
+  ring9999SellVndPerLuong: number;
   ring9999VndPerChi: number;
+  ring9999SellVndPerChi: number;
+  domesticUpdatedAt: string;
   source: string;
   pricingNote: string;
 }
@@ -301,4 +309,142 @@ export interface AiWealthReviewResponse {
   stressScenarios: AiStressScenario[];
   directAnswer: string;
 }
+
+export type AiScreenerStyle = 'SECTOR_WAVE' | 'GROWTH_VAS' | 'DEFENSIVE_VALUE';
+
+export interface AiScreenerSuggestedStock {
+  ticker: string;
+  sector: string;
+  confluenceScore: number;
+  priorityLevel: 'UU_TIEN_1' | 'THEO_DOI_SAT' | 'TICH_LUY';
+  setupLabel: string;
+  thesis: string;
+  entryWatchZone: string;
+  stopLossZone: string;
+  keyRisk: string;
+}
+
+export interface AiScreenerResponse {
+  generatedAt: string;
+  strategyStyle: AiScreenerStyle;
+  headline: string;
+  marketActionPlan: string;
+  suggestedEquityAllocationPct: number;
+  topSectors: Array<{ sector: string; reason: string }>;
+  suggestedStocks: AiScreenerSuggestedStock[];
+  cautionStocks: Array<{ ticker: string; reason: string }>;
+  disciplineNote: string;
+}
+
+export type NewsSentiment = 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL';
+
+export interface LiveNewsArticle {
+  id: string;
+  title: string;
+  summary: string;
+  link: string;
+  source: string;
+  sourceCategory: string;
+  publishedAt: string;
+  sentiment: NewsSentiment;
+  sentimentScore: number; // -10..+10
+  impactLevel: 'CAO' | 'TRUNG_BINH' | 'THAP';
+  sectors: string[];
+  tickers: string[];
+  matchedSignals: string[];
+}
+
+export interface SectorNewsImpact {
+  sector: string;
+  newsCount: number;
+  positiveCount: number;
+  negativeCount: number;
+  neutralCount: number;
+  sentimentScore: number; // -100..+100
+  scoreDelta: number; // -8..+8 applied to confluence scoring
+  signalLabel: 'Hưởng lợi tin tức' | 'Trung tính' | 'Áp lực tin xấu';
+  topHeadlines: string[];
+}
+
+export interface TickerNewsImpact {
+  ticker: string;
+  newsCount: number;
+  sentimentScore: number;
+  scoreDelta: number; // -6..+6
+  headlines: string[];
+}
+
+export interface LiveNewsSnapshot {
+  fetchedAt: string;
+  sources: Array<{ name: string; count: number; status: 'OK' | 'ERROR' }>;
+  totalArticles: number;
+  marketSentimentScore: number; // -100..+100
+  articles: LiveNewsArticle[];
+  sectorImpacts: Record<string, SectorNewsImpact>;
+  tickerImpacts: Record<string, TickerNewsImpact>;
+}
+
+export interface AiNewsSectorStockPick {
+  ticker: string;
+  confluenceScore: number;
+  role: string;
+  catalystReason: string;
+  watchZone: string;
+  stopLossZone: string;
+  riskNote: string;
+}
+
+export interface AiNewsSectorGroup {
+  sector: string;
+  stance: 'UU_TIEN_GIAI_NGAN' | 'THEO_DOI_TICH_LUY' | 'THAN_TRONG';
+  newsScoreDelta: number;
+  newsDriver: string;
+  strategyAction: string;
+  stocks: AiNewsSectorStockPick[];
+}
+
+export interface AiNewsStrategyResponse {
+  generatedAt: string;
+  headline: string;
+  marketBias: 'TICH_CUC' | 'TRUNG_TINH' | 'THAN_TRONG';
+  macroNewsDigest: string;
+  keyCatalysts: string[];
+  keyRisks: string[];
+  sectorGroups: AiNewsSectorGroup[];
+  disciplineNote: string;
+}
+
+export interface TickerNewsResponse {
+  ticker: string;
+  companyName: string;
+  exchange: string;
+  price: number;
+  changePct: number;
+  fetchedAt: string;
+  newsCount: number;
+  positiveCount: number;
+  negativeCount: number;
+  neutralCount: number;
+  sentimentScore: number; // -100..+100
+  scoreDelta: number; // -6..+6
+  signalLabel: 'Hưởng lợi tin tức' | 'Trung tính' | 'Áp lực tin xấu';
+  articles: LiveNewsArticle[];
+}
+
+export interface AiTickerNewsBriefResponse {
+  generatedAt: string;
+  ticker: string;
+  companyName: string;
+  verdict: 'TICH_CUC_UU_TIEN' | 'THEO_DOI_TICH_LUY' | 'THAN_TRONG';
+  newsScoreDelta: number;
+  headlineSummary: string;
+  catalystDrivers: string[];
+  riskWarnings: string[];
+  watchZone: string;
+  stopLossZone: string;
+  actionPlan: string;
+  disciplineNote: string;
+}
+
+
 

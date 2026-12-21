@@ -4,18 +4,23 @@ import type { LiveFundQuote, WealthAsset, WealthLivePrices } from '../types';
 const REFRESH_INTERVAL_MS = 3 * 60 * 1000;
 
 const FALLBACK_GOLD = {
-  spotUsdPerOz: 2650,
+  spotUsdPerOz: 3660,
   changePct: 0,
   usdVnd: 25450,
-  worldVndPerLuong: 81_300_000,
-  worldVndPerChi: 8_130_000,
-  sjcVndPerLuong: 85_800_000,
-  sjcVndPerChi: 8_580_000,
-  ring9999VndPerLuong: 83_350_000,
-  ring9999VndPerChi: 8_335_000,
-  source: 'Tham chiếu quy đổi (đang kết nối...)',
+  worldVndPerLuong: 116_150_000,
+  worldVndPerChi: 11_615_000,
+  sjcVndPerLuong: 131_500_000,
+  sjcSellVndPerLuong: 135_500_000,
+  sjcVndPerChi: 13_150_000,
+  sjcSellVndPerChi: 13_550_000,
+  ring9999VndPerLuong: 127_000_000,
+  ring9999SellVndPerLuong: 131_500_000,
+  ring9999VndPerChi: 12_700_000,
+  ring9999SellVndPerChi: 13_150_000,
+  domesticUpdatedAt: '',
+  source: 'Bảng giá vàng nội địa (đang kết nối...)',
   pricingNote:
-    'Giá vàng nội địa tham chiếu tự động quy đổi từ XAU/USD × USD/VND × 1,20565 lượng/oz kèm biên độ nội địa ước tính.',
+    'Giá vàng SJC & Nhẫn 9999 cập nhật trực tiếp từ bảng giá nội địa; tài sản vàng đang nắm giữ được định giá theo giá mua vào thực tế.',
 };
 
 export interface WealthPriceHookState {
@@ -131,10 +136,10 @@ export function useWealthPrices(
         const isSjc = code.includes('SJC');
         const isWorld = code.includes('WORLD') || code.includes('XAU');
         let goldPrice = isLuong ? prices.gold.ring9999VndPerLuong : prices.gold.ring9999VndPerChi;
-        let label = 'Vàng nhẫn 9999 (quy đổi trực tiếp)';
+        let label = 'Nhẫn 9999 nội địa (mua vào)';
         if (isSjc) {
           goldPrice = isLuong ? prices.gold.sjcVndPerLuong : prices.gold.sjcVndPerChi;
-          label = 'Vàng SJC (quy đổi trực tiếp)';
+          label = 'Vàng SJC nội địa (mua vào)';
         } else if (isWorld) {
           goldPrice = isLuong ? prices.gold.worldVndPerLuong : prices.gold.worldVndPerChi;
           label = 'Vàng thế giới XAU/USD quy đổi';

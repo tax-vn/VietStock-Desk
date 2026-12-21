@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#0f172a"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#1e293b" stroke-width="6"/>
+  <!-- Subtle horizontal institutional grid lines -->
+  <line x1="96" y1="356" x2="416" y2="356" stroke="#1e293b" stroke-width="6" stroke-linecap="round"/>
+  <line x1="96" y1="276" x2="416" y2="276" stroke="#1e293b" stroke-width="4" stroke-dasharray="10 12" stroke-linecap="round"/>
+  <line x1="96" y1="196" x2="416" y2="196" stroke="#1e293b" stroke-width="4" stroke-dasharray="10 12" stroke-linecap="round"/>
+  <!-- Institutional volume / equity bars -->
+  <rect x="116" y="290" width="44" height="66" rx="10" fill="#334155"/>
+  <rect x="186" y="248" width="44" height="108" rx="10" fill="#475569"/>
+  <rect x="256" y="206" width="44" height="150" rx="10" fill="#059669"/>
+  <rect x="326" y="148" width="52" height="208" rx="12" fill="#10b981"/>
+  <!-- Rising confluence trendline -->
+  <path d="M126 254 L208 214 L278 176 L362 114" stroke="#f8fafc" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="362" cy="114" r="14" fill="#34d399" stroke="#f8fafc" stroke-width="6"/>
+  <!-- Bottom wordmark bar -->
+  <rect x="148" y="394" width="216" height="12" rx="6" fill="#1e293b"/>
+  <rect x="148" y="394" width="144" height="12" rx="6" fill="#10b981"/>
+</svg>

@@ -71,7 +71,8 @@ export function getRegimeScoreNormalized(regime: MarketRegime): number {
 export function scoreStock(
   stock: StockRecord,
   regime: MarketRegime,
-  settings: UserRiskSettings
+  settings: UserRiskSettings,
+  newsAdjustment?: { delta: number; count: number }
 ): ScoredStock {
   const sumW =
     settings.weightMacro +
@@ -89,10 +90,12 @@ export function scoreStock(
   const sectorPoints = Math.round((stock.sectorScoreRaw * wSector) / 100);
   const fundamentalPoints = Math.round((stock.fundamentalScoreRaw * wFund) / 100);
   const technicalPoints = Math.round((stock.technicalScoreRaw * wTech) / 100);
+  const newsPoints = Math.max(-8, Math.min(8, Math.round(newsAdjustment?.delta ?? 0)));
+  const newsCount = newsAdjustment?.count ?? 0;
 
   const totalScore = Math.min(
     100,
-    Math.max(0, macroPoints + sectorPoints + fundamentalPoints + technicalPoints)
+    Math.max(0, macroPoints + sectorPoints + fundamentalPoints + technicalPoints + newsPoints)
   );
 
   const distanceToStopPct =
@@ -113,6 +116,8 @@ export function scoreStock(
     sectorPoints,
     fundamentalPoints,
     technicalPoints,
+    newsPoints,
+    newsCount,
     totalScore,
     classification,
     distanceToStopPct,

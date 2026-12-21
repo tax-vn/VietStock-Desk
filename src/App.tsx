@@ -12,6 +12,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Newspaper,
   RefreshCw,
   Sun,
   Wallet,
@@ -19,14 +20,18 @@ import {
 } from 'lucide-react';
 import { FundamentalEventsView } from './components/FundamentalEventsView';
 import { MacroRegimeView } from './components/MacroRegimeView';
+import { NewsIntelligenceView } from './components/NewsIntelligenceView';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { OverviewDesk } from './components/OverviewDesk';
 import { PortfolioRiskView } from './components/PortfolioRiskView';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { ScreenerConfluenceView } from './components/ScreenerConfluenceView';
 import { SmartMoneySectorView } from './components/SmartMoneySectorView';
 import { SystemBlueprintView } from './components/SystemBlueprintView';
 import { WealthAssetsView } from './components/WealthAssetsView';
 import { useCloudDesk } from './hooks/useCloudDesk';
 import { useLiveMarketData } from './hooks/useLiveMarketData';
+import { useLiveNews } from './hooks/useLiveNews';
 import type { GoldenWindow, MarketRegime, NavTab, ScoredStock } from './types';
 import { computePortfolioMetrics, scoreStock } from './utils/vnMarketMath';
 
@@ -34,6 +39,7 @@ const NAV_ITEMS: { id: NavTab; label: string; breadcrumb: string; icon: typeof L
   { id: 'overview', label: 'Tổng quan 2 Khung giờ', breadcrumb: 'Tổng quan 2 Khung giờ', icon: LayoutDashboard },
   { id: 'macro', label: 'Vĩ mô & Thị trường', breadcrumb: 'Phân hệ 1 · Vĩ mô & Market Regime', icon: Activity },
   { id: 'flow', label: 'Dòng tiền & Sóng ngành', breadcrumb: 'Phân hệ 2 · Dòng tiền & Sóng ngành', icon: BarChart3 },
+  { id: 'news', label: 'Tin tức & Gợi ý CP', breadcrumb: 'Tin tức Tin cậy · Chấm điểm & Gợi ý theo Nhóm & Mã CP', icon: Newspaper },
   { id: 'fundamental', label: 'Cơ bản VAS & Sự kiện', breadcrumb: 'Phân hệ 3 · Cơ bản VAS & Sự kiện', icon: FileSpreadsheet },
   { id: 'screener', label: 'Bộ lọc & Chấm điểm', breadcrumb: 'Phân hệ 4 · Lọc & Chấm điểm Hợp lưu', icon: Filter },
   { id: 'portfolio', label: 'Danh mục, Margin & Log', breadcrumb: 'Phân hệ 5 · Danh mục, Margin & Nhật ký', icon: Briefcase },
@@ -48,6 +54,11 @@ export default function App() {
   const [goldenWindow, setGoldenWindow] = useState<GoldenWindow>('POST_MARKET');
   const [regime, setRegime] = useState<MarketRegime>('Uptrend');
   const liveMarket = useLiveMarketData(setRegime);
+  const liveNews = useLiveNews();
+  const [applyNewsToScoring, setApplyNewsToScoring] = useState<boolean>(true);
+  const [customTickerNewsDeltas, setCustomTickerNewsDeltas] = useState<
+    Record<string, { delta: number; count: number }>
+  >({});
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -76,9 +87,41 @@ export default function App() {
     return () => clearTimeout(t);
   }, [desk.syncNotice, desk.clearNotice]);
 
+  const handleRecordTickerNewsDelta = (ticker: string, delta: number, count: number) => {
+    setCustomTickerNewsDeltas((prev) => ({
+      ...prev,
+      [ticker.toUpperCase()]: { delta, count },
+    }));
+  };
+
   const scoredStocks = useMemo(
-    () => liveMarket.stockUniverse.map((s) => scoreStock(s, regime, desk.settings)),
-    [liveMarket.stockUniverse, regime, desk.settings]
+    () =>
+      liveMarket.stockUniverse.map((s) => {
+        if (!applyNewsToScoring) {
+          return scoreStock(s, regime, desk.settings);
+        }
+        const sectorImpact = liveNews.news?.sectorImpacts?.[s.sector];
+        const tickerImpact = liveNews.news?.tickerImpacts?.[s.ticker];
+        const customImpact = customTickerNewsDeltas[s.ticker];
+        const sectorDelta = sectorImpact?.scoreDelta ?? 0;
+        const directDelta = customImpact?.delta ?? tickerImpact?.scoreDelta ?? 0;
+        const combinedDelta = Math.max(-8, Math.min(8, sectorDelta + directDelta));
+        const totalNewsCount =
+          (customImpact?.count ?? tickerImpact?.newsCount ?? 0) +
+          (sectorImpact?.newsCount ?? 0);
+        return scoreStock(s, regime, desk.settings, {
+          delta: combinedDelta,
+          count: totalNewsCount,
+        });
+      }),
+    [
+      liveMarket.stockUniverse,
+      regime,
+      desk.settings,
+      applyNewsToScoring,
+      liveNews.news,
+      customTickerNewsDeltas,
+    ]
   );
 
   const priceLookup = useMemo(
@@ -241,7 +284,8 @@ export default function App() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={() => setDarkMode((d) => !d)}
@@ -338,6 +382,26 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'news' && (
+              <NewsIntelligenceView
+                regime={regime}
+                news={liveNews.news}
+                isLoadingNews={liveNews.isLoading}
+                newsError={liveNews.error}
+                fetchedAtLabel={liveNews.fetchedAtLabel}
+                applyNewsToScoring={applyNewsToScoring}
+                onToggleApplyNewsToScoring={setApplyNewsToScoring}
+                onRefreshNews={(force) => void liveNews.refreshNews(force)}
+                onRecordTickerNewsDelta={handleRecordTickerNewsDelta}
+                scoredStocks={scoredStocks}
+                watchlist={desk.watchlist}
+                onSelectStockDetail={handleSelectStockDetail}
+                onSelectSectorFilter={handleSelectSectorFilter}
+                onUpsertWatchlist={desk.upsertWatchlist}
+                onQuickAddPosition={handleQuickAddPosition}
+              />
+            )}
+
             {activeTab === 'fundamental' && (
               <FundamentalEventsView stocks={scoredStocks} initialTicker={focusedTicker} />
             )}
@@ -417,6 +481,7 @@ export default function App() {
           </div>
         </footer>
       </div>
+      <OfflineIndicator />
     </div>
   );
 }
