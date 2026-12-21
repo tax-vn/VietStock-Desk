@@ -4,7 +4,6 @@ import {
   BookmarkCheck,
   BookmarkPlus,
   ExternalLink,
-  Newspaper,
   Plus,
   RefreshCw,
   Search,
@@ -277,133 +276,128 @@ export const NewsIntelligenceView: React.FC<NewsIntelligenceViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header & Controls */}
-      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <Newspaper className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-              <h1 className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100">
-                Trung tâm Tin tức Tin cậy, Chấm điểm &amp; Gợi ý theo Nhóm Cổ phiếu
-              </h1>
-            </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Tự động tổng hợp tin tức trực tuyến từ CafeF, Vietstock, VnEconomy và VnExpress (làm mới mỗi 5 phút), tự chấm điểm tác động lên 8 nhóm ngành &amp; từng mã cổ phiếu để cập nhật thẳng vào điểm hợp lưu.
-            </p>
+      {/* Page Header & Primary Controls */}
+      <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4">
+        <div className="space-y-1 max-w-3xl">
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+            Tin tức Tin cậy &amp; Gợi ý Cổ phiếu
+          </h1>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            Tự động tổng hợp tin tức từ CafeF, Vietstock, VnEconomy và VnExpress (làm mới mỗi 5 phút), tự chấm điểm tác động lên 8 nhóm ngành &amp; từng mã cổ phiếu để cập nhật thẳng vào Bộ lọc.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-700 dark:text-slate-200 cursor-pointer select-none whitespace-nowrap">
+            <input
+              type="checkbox"
+              checked={applyNewsToScoring}
+              onChange={(e) => onToggleApplyNewsToScoring(e.target.checked)}
+              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span>Cộng/trừ điểm tin vào Bộ lọc</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => onRefreshNews(true)}
+            disabled={isLoadingNews}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingNews ? 'animate-spin' : ''}`} />
+            Quét tin mới{fetchedAtLabel ? ` (${fetchedAtLabel})` : ''}
+          </button>
+        </div>
+      </div>
+
+      {/* Live Source & Market Sentiment KPI Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-stretch">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Nguồn tin cậy đang kết nối
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 text-xs text-slate-700 dark:text-slate-200 cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={applyNewsToScoring}
-                onChange={(e) => onToggleApplyNewsToScoring(e.target.checked)}
-                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-              />
-              <span>Tự động cộng/trừ điểm tin vào Bộ lọc</span>
-            </label>
-
-            <button
-              type="button"
-              onClick={() => onRefreshNews(true)}
-              disabled={isLoadingNews}
-              className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingNews ? 'animate-spin' : ''}`} />
-              Quét tin mới{fetchedAtLabel ? ` (${fetchedAtLabel})` : ''}
-            </button>
+          <div className="mt-1.5 flex items-baseline justify-between gap-2 font-mono tabular-nums">
+            <span className="text-xl font-bold text-slate-900 dark:text-slate-100">
+              {activeSourcesCount}/6 kênh
+            </span>
+            <span className="text-xs text-emerald-700 dark:text-emerald-400">
+              {news?.totalArticles ?? 0} bài viết mới
+            </span>
+          </div>
+          <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+            CafeF · Vietstock · VnEconomy · VnExpress
           </div>
         </div>
 
-        {/* Live Source & Market Sentiment Strip */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Nguồn tin cậy đang kết nối
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-lg font-bold font-mono text-slate-900 dark:text-slate-100">
-                {activeSourcesCount}/6 kênh
-              </span>
-              <span className="text-xs font-mono text-emerald-700 dark:text-emerald-400">
-                {news?.totalArticles ?? 0} bài viết mới
-              </span>
-            </div>
-            <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              CafeF · Vietstock · VnEconomy · VnExpress
-            </div>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Chỉ số Tâm lý Tin tức Toàn thị trường
           </div>
-
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Chỉ số Tâm lý Tin tức Toàn thị trường
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span
-                className={`text-lg font-bold font-mono ${
-                  marketSentiment >= 15
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : marketSentiment <= -15
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-slate-900 dark:text-slate-100'
-                }`}
-              >
-                {marketSentiment > 0 ? `+${marketSentiment}` : marketSentiment} / 100
-              </span>
-              <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                {marketSentiment >= 15
-                  ? 'Nghiêng tích cực'
+          <div className="mt-1.5 flex items-baseline justify-between gap-2">
+            <span
+              className={`text-xl font-bold font-mono tabular-nums ${
+                marketSentiment >= 15
+                  ? 'text-emerald-600 dark:text-emerald-400'
                   : marketSentiment <= -15
-                    ? 'Nhiều tin thận trọng'
-                    : 'Cân bằng / Phân hóa'}
-              </span>
-            </div>
-            <div className="mt-2 h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
-              <div
-                className={`h-full transition-all ${
-                  marketSentiment >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
-                }`}
-                style={{ width: `${Math.min(100, Math.max(8, Math.round((marketSentiment + 100) / 2)))}%` }}
-              />
-            </div>
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-slate-900 dark:text-slate-100'
+              }`}
+            >
+              {marketSentiment > 0 ? `+${marketSentiment}` : marketSentiment} / 100
+            </span>
+            <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+              {marketSentiment >= 15
+                ? 'Nghiêng tích cực'
+                : marketSentiment <= -15
+                  ? 'Nhiều tin thận trọng'
+                  : 'Cân bằng / Phân hóa'}
+            </span>
           </div>
-
-          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 p-3.5">
-            <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              Nhóm ngành hưởng lợi tin tức mạnh nhất
-            </div>
-            <div className="mt-1 flex items-baseline justify-between gap-2">
-              <span className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                {sectorCards[0]?.sector || 'Đang tổng hợp...'}
-              </span>
-              <span
-                className={`text-xs font-mono font-semibold ${
-                  (sectorCards[0]?.scoreDelta ?? 0) > 0
-                    ? 'text-emerald-600 dark:text-emerald-400'
-                    : (sectorCards[0]?.scoreDelta ?? 0) < 0
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : 'text-slate-500'
-                }`}
-              >
-                {(sectorCards[0]?.scoreDelta ?? 0) > 0
-                  ? `+${sectorCards[0].scoreDelta}đ`
-                  : `${sectorCards[0]?.scoreDelta ?? 0}đ`}
-              </span>
-            </div>
-            <div className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-              Regime hiện tại: <strong className="text-slate-700 dark:text-slate-200">{regime}</strong> ·{' '}
-              {applyNewsToScoring ? 'Đã cộng trực tiếp vào điểm CP' : 'Đang tạm tắt cộng điểm'}
-            </div>
+          <div className="mt-2.5 h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+            <div
+              className={`h-full transition-all ${
+                marketSentiment >= 0 ? 'bg-emerald-500' : 'bg-rose-500'
+              }`}
+              style={{ width: `${Math.min(100, Math.max(8, Math.round((marketSentiment + 100) / 2)))}%` }}
+            />
           </div>
         </div>
 
-        {newsError && (
-          <div className="rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{newsError}</span>
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 flex flex-col justify-between">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Nhóm ngành hưởng lợi tin tức mạnh nhất
           </div>
-        )}
-      </section>
+          <div className="mt-1.5 flex items-baseline justify-between gap-2">
+            <span className="text-lg font-bold text-slate-900 dark:text-slate-100 truncate">
+              {sectorCards[0]?.sector || 'Đang tổng hợp...'}
+            </span>
+            <span
+              className={`text-xs font-mono tabular-nums font-semibold shrink-0 ${
+                (sectorCards[0]?.scoreDelta ?? 0) > 0
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : (sectorCards[0]?.scoreDelta ?? 0) < 0
+                    ? 'text-rose-600 dark:text-rose-400'
+                    : 'text-slate-500'
+              }`}
+            >
+              {(sectorCards[0]?.scoreDelta ?? 0) > 0
+                ? `+${sectorCards[0].scoreDelta}đ`
+                : `${sectorCards[0]?.scoreDelta ?? 0}đ`}
+            </span>
+          </div>
+          <div className="mt-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+            Regime: <strong className="text-slate-700 dark:text-slate-200">{regime}</strong> ·{' '}
+            {applyNewsToScoring ? 'Đã cộng vào điểm CP' : 'Đang tạm tắt cộng điểm'}
+          </div>
+        </div>
+      </div>
+
+      {newsError && (
+        <div className="rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 px-4 py-3 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{newsError}</span>
+        </div>
+      )}
 
       {/* Per-Ticker Live Trusted News Lookup & AI Deep-Dive */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">

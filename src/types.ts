@@ -226,10 +226,12 @@ export interface EquityCurvePoint {
 export type AssetClass = 'STOCK' | 'FUND' | 'GOLD' | 'CASH';
 export type AssetPlatform = 'VPS' | 'SSI' | 'ZALOPAY' | 'TCBS' | 'PHYSICAL_GOLD' | 'OTHER';
 export type AssetUnit = 'CP' | 'CCQ' | 'CHI' | 'LUONG' | 'VND';
+export type AssetTransactionType = 'BUY' | 'SELL';
 
 export interface WealthAsset {
   id: string;
   ownerId: string;
+  transactionType?: AssetTransactionType;
   assetClass: AssetClass;
   platform: AssetPlatform;
   code: string;

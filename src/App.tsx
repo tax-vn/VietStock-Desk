@@ -74,25 +74,140 @@ function TabLoadingFallback() {
   );
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; breadcrumb: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'overview', label: 'Tổng quan 2 Khung giờ', breadcrumb: 'Tổng quan 2 Khung giờ', icon: LayoutDashboard },
-  { id: 'macro', label: 'Vĩ mô & Thị trường', breadcrumb: 'Phân hệ 1 · Vĩ mô & Market Regime', icon: Activity },
-  { id: 'flow', label: 'Dòng tiền & Sóng ngành', breadcrumb: 'Phân hệ 2 · Dòng tiền & Sóng ngành', icon: BarChart3 },
-  { id: 'news', label: 'Tin tức & Gợi ý CP', breadcrumb: 'Tin tức Tin cậy · Chấm điểm & Gợi ý theo Nhóm & Mã CP', icon: Newspaper },
-  { id: 'fundamental', label: 'Cơ bản VAS & Sự kiện', breadcrumb: 'Phân hệ 3 · Cơ bản VAS & Sự kiện', icon: FileSpreadsheet },
-  { id: 'screener', label: 'Bộ lọc & Chấm điểm', breadcrumb: 'Phân hệ 4 · Lọc & Chấm điểm Hợp lưu', icon: Filter },
-  { id: 'portfolio', label: 'Danh mục, Margin & Log', breadcrumb: 'Phân hệ 5 · Danh mục, Margin & Nhật ký', icon: Briefcase },
-  { id: 'wealth', label: 'Tổng Tài sản & AI', breadcrumb: 'Quản lý Tổng Tài sản (VPS/SSI/ZaloPay/TCBS/Vàng) & Phản biện AI', icon: Wallet },
-  { id: 'guide', label: 'Hướng dẫn & Telegram', breadcrumb: 'Hướng dẫn sử dụng & Kết nối Telegram Bot', icon: BookOpen },
-  { id: 'ai-access', label: 'Quyền & Hạn mức AI', breadcrumb: 'Quản trị Quyền & Hạn mức sử dụng AI', icon: ShieldCheck },
-  { id: 'blueprint', label: 'Kiến trúc & Nguồn dữ liệu', breadcrumb: 'Kiến trúc Hệ thống & Lộ trình 3 Giai đoạn', icon: Layers },
+type NavZoneId = 'market' | 'management' | 'system';
+
+interface NavItemConfig {
+  id: NavTab;
+  label: string;
+  breadcrumb: string;
+  zone: NavZoneId;
+  icon: typeof LayoutDashboard;
+}
+
+interface NavGroupConfig {
+  id: NavZoneId;
+  label: string;
+  shortLabel: string;
+  defaultTab: NavTab;
+  items: NavItemConfig[];
+}
+
+const NAV_GROUPS: NavGroupConfig[] = [
+  {
+    id: 'market',
+    label: 'Tin tức & Thị trường',
+    shortLabel: 'Tin tức & Thị trường',
+    defaultTab: 'overview',
+    items: [
+      {
+        id: 'overview',
+        label: 'Tổng quan Thị trường',
+        breadcrumb: 'Tổng quan 2 Khung giờ',
+        zone: 'market',
+        icon: LayoutDashboard,
+      },
+      {
+        id: 'news',
+        label: 'Tin tức & Gợi ý CP',
+        breadcrumb: 'Tin tức Tin cậy & Gợi ý CP',
+        zone: 'market',
+        icon: Newspaper,
+      },
+      {
+        id: 'macro',
+        label: 'Vĩ mô & Xu hướng',
+        breadcrumb: 'Vĩ mô & Trạng thái Thị trường',
+        zone: 'market',
+        icon: Activity,
+      },
+      {
+        id: 'flow',
+        label: 'Dòng tiền & Sóng ngành',
+        breadcrumb: 'Dòng tiền Thông minh & Sóng ngành',
+        zone: 'market',
+        icon: BarChart3,
+      },
+      {
+        id: 'screener',
+        label: 'Bộ lọc & Chấm điểm',
+        breadcrumb: 'Bộ lọc & Ma trận Hợp lưu',
+        zone: 'market',
+        icon: Filter,
+      },
+      {
+        id: 'fundamental',
+        label: 'Cơ bản VAS & Sự kiện',
+        breadcrumb: 'Cơ bản VAS & Lịch Sự kiện',
+        zone: 'market',
+        icon: FileSpreadsheet,
+      },
+    ],
+  },
+  {
+    id: 'management',
+    label: 'Quản lý Tài sản',
+    shortLabel: 'Quản lý Tài sản',
+    defaultTab: 'wealth',
+    items: [
+      {
+        id: 'wealth',
+        label: 'Tổng Tài sản & AI',
+        breadcrumb: 'Tổng Tài sản & Kịch bản AI',
+        zone: 'management',
+        icon: Wallet,
+      },
+      {
+        id: 'portfolio',
+        label: 'Danh mục, Margin & Log',
+        breadcrumb: 'Danh mục, Margin & Nhật ký Lệnh',
+        zone: 'management',
+        icon: Briefcase,
+      },
+    ],
+  },
+  {
+    id: 'system',
+    label: 'Quản trị & Hệ thống',
+    shortLabel: 'Hệ thống',
+    defaultTab: 'ai-access',
+    items: [
+      {
+        id: 'ai-access',
+        label: 'Quyền & Hạn mức AI',
+        breadcrumb: 'Quản trị Quyền & Hạn mức AI',
+        zone: 'system',
+        icon: ShieldCheck,
+      },
+      {
+        id: 'guide',
+        label: 'Hướng dẫn & Telegram',
+        breadcrumb: 'Hướng dẫn & Kết nối Telegram',
+        zone: 'system',
+        icon: BookOpen,
+      },
+      {
+        id: 'blueprint',
+        label: 'Kiến trúc & Nguồn dữ liệu',
+        breadcrumb: 'Kiến trúc Hệ thống & Nguồn dữ liệu',
+        zone: 'system',
+        icon: Layers,
+      },
+    ],
+  },
 ];
+
+const NAV_ITEMS: NavItemConfig[] = NAV_GROUPS.flatMap((g) => g.items);
 
 export default function App() {
   const desk = useCloudDesk();
   const aiAccess = useAiAccess(desk.user, desk.authReady);
 
   const [activeTab, setActiveTab] = useState<NavTab>('overview');
+  const [lastTabByZone, setLastTabByZone] = useState<Record<NavZoneId, NavTab>>({
+    market: 'overview',
+    management: 'wealth',
+    system: 'ai-access',
+  });
   const [goldenWindow, setGoldenWindow] = useState<GoldenWindow>('POST_MARKET');
   const [regime, setRegime] = useState<MarketRegime>('Uptrend');
   const liveMarket = useLiveMarketData(setRegime);
@@ -111,6 +226,22 @@ export default function App() {
   const [screenerSector, setScreenerSector] = useState<string>('ALL');
   const [focusedTicker, setFocusedTicker] = useState<string | null>(null);
   const [prefillPositionStock, setPrefillPositionStock] = useState<ScoredStock | null>(null);
+
+  const navigateToTab = (tab: NavTab) => {
+    const target = NAV_ITEMS.find((n) => n.id === tab);
+    if (target) {
+      setLastTabByZone((prev) => ({ ...prev, [target.zone]: tab }));
+    }
+    setActiveTab(tab);
+    setMobileMenuOpen(false);
+  };
+
+  const navigateToZone = (zone: NavZoneId) => {
+    const group = NAV_GROUPS.find((g) => g.id === zone);
+    const targetTab = lastTabByZone[zone] ?? group?.defaultTab ?? 'overview';
+    setActiveTab(targetTab);
+    setMobileMenuOpen(false);
+  };
 
   useEffect(() => {
     if (!desk.syncNotice) return;
@@ -194,122 +325,173 @@ export default function App() {
   const handleSelectSectorFilter = (sector: string) => {
     setScreenerSector(sector);
     setFocusedTicker(null);
-    setActiveTab('screener');
+    navigateToTab('screener');
   };
 
   const handleSelectStockDetail = (ticker: string) => {
     setScreenerSector('ALL');
     setFocusedTicker(ticker);
-    setActiveTab('screener');
+    navigateToTab('screener');
   };
 
   const handleQuickAddPosition = (stock: ScoredStock) => {
     setPrefillPositionStock(stock);
-    setActiveTab('portfolio');
+    navigateToTab('portfolio');
   };
 
   const currentNav = NAV_ITEMS.find((n) => n.id === activeTab) ?? NAV_ITEMS[0];
+  const currentGroup = NAV_GROUPS.find((g) => g.id === currentNav.zone) ?? NAV_GROUPS[0];
+  const containerMaxWidth = appearance.wideLayout ? 'max-w-none' : 'max-w-[1400px]';
 
   return (
     <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+          className="fixed inset-0 z-40 bg-slate-950/50 backdrop-blur-[1px] lg:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
 
-      {/* Left Sidebar Navigation (256px expanded / 68px collapsed on desktop) */}
+      {/* Left Sidebar Navigation (260px expanded / 72px collapsed on desktop) */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-all duration-200 ${
-          appearance.sidebarCollapsed ? 'w-64 lg:w-[68px]' : 'w-64'
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col transition-all duration-200 ${
+          appearance.sidebarCollapsed ? 'w-[264px] lg:w-[72px]' : 'w-[264px]'
         } ${mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
-        <div>
-          <div
-            className={`h-14 flex items-center border-b border-slate-200 dark:border-slate-800 ${
-              appearance.sidebarCollapsed ? 'px-5 lg:px-0 lg:justify-center justify-between' : 'px-5 justify-between'
-            }`}
+        {/* Brand Header */}
+        <div
+          className={`h-14 shrink-0 flex items-center border-b border-slate-200 dark:border-slate-800 ${
+            appearance.sidebarCollapsed
+              ? 'px-5 lg:px-0 lg:justify-center justify-between'
+              : 'px-5 justify-between'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => navigateToTab('overview')}
+            title="VietStock Desk"
+            className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap"
           >
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('overview');
-                setMobileMenuOpen(false);
-              }}
-              title="VietStock Desk"
-              className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap"
-            >
-              {appearance.sidebarCollapsed ? (
-                <>
-                  <span className="lg:hidden">VietStock Desk</span>
-                  <span className="hidden lg:inline">VS</span>
-                </>
-              ) : (
-                'VietStock Desk'
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(false)}
-              className="lg:hidden p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-              aria-label="Đóng thanh điều hướng"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <nav className="p-3 space-y-1" aria-label="Điều hướng phân hệ">
-            {NAV_ITEMS.map((item) => {
-              const Icon = item.icon;
-              const isActive = activeTab === item.id;
-              const displayLabel =
-                item.id === 'ai-access'
-                  ? aiAccess.isPrimaryAdmin
-                    ? aiAccess.pendingCount > 0
-                      ? `Quản trị AI (${aiAccess.pendingCount})`
-                      : 'Quản trị AI'
-                    : item.label
-                  : item.label;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={appearance.sidebarCollapsed ? displayLabel : undefined}
-                  onClick={() => {
-                    setActiveTab(item.id);
-                    setMobileMenuOpen(false);
-                  }}
-                  className={`w-full rounded-lg text-xs font-medium flex items-center transition-colors whitespace-nowrap ${
-                    appearance.sidebarCollapsed
-                      ? 'px-3 py-2.5 gap-2.5 lg:px-0 lg:justify-center'
-                      : 'px-3 py-2.5 gap-2.5'
-                  } ${
-                    isActive
-                      ? 'bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)]'
-                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span className={`truncate ${appearance.sidebarCollapsed ? 'lg:hidden' : ''}`}>
-                    {displayLabel}
-                  </span>
-                </button>
-              );
-            })}
-          </nav>
+            {appearance.sidebarCollapsed ? (
+              <>
+                <span className="lg:hidden">VietStock Desk</span>
+                <span className="hidden lg:inline">VS</span>
+              </>
+            ) : (
+              'VietStock Desk'
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            className="lg:hidden p-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+            aria-label="Đóng thanh điều hướng"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* Sidebar Live Feed & Cloud Sync Summary */}
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-3 text-xs">
+        {/* Scrollable Grouped Navigation */}
+        <nav
+          className="flex-1 min-h-0 overflow-y-auto px-3 py-3.5 space-y-4"
+          aria-label="Điều hướng phân hệ"
+        >
+          {NAV_GROUPS.map((group, groupIndex) => (
+            <div
+              key={group.id}
+              className={
+                groupIndex > 0
+                  ? 'pt-3 border-t border-slate-100 dark:border-slate-800/80'
+                  : ''
+              }
+            >
+              {/* Zone Heading (hidden into a crisp divider when collapsed on desktop) */}
+              <div
+                className={`px-3 mb-1.5 text-[11px] font-semibold tracking-normal text-slate-400 dark:text-slate-500 whitespace-nowrap ${
+                  appearance.sidebarCollapsed ? 'lg:hidden' : ''
+                }`}
+              >
+                {group.label}
+              </div>
+
+              <div className="space-y-0.5">
+                {group.items.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  const pendingBadge =
+                    item.id === 'ai-access' && aiAccess.isPrimaryAdmin && aiAccess.pendingCount > 0
+                      ? aiAccess.pendingCount
+                      : 0;
+                  const displayLabel =
+                    item.id === 'ai-access' && aiAccess.isPrimaryAdmin
+                      ? 'Quản trị AI'
+                      : item.label;
+
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      title={
+                        appearance.sidebarCollapsed
+                          ? `${group.label} · ${displayLabel}`
+                          : undefined
+                      }
+                      onClick={() => navigateToTab(item.id)}
+                      className={`w-full rounded-lg text-[13px] font-medium flex items-center transition-colors duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vsd-accent)] ${
+                        appearance.sidebarCollapsed
+                          ? 'px-3 py-2.5 gap-2.5 lg:px-0 lg:py-2.5 lg:justify-center'
+                          : 'px-3 py-2 gap-2.5 justify-between'
+                      } ${
+                        isActive
+                          ? 'bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)]'
+                          : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/80 hover:text-slate-900 dark:hover:text-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span
+                          className={`truncate ${
+                            appearance.sidebarCollapsed ? 'lg:hidden' : ''
+                          }`}
+                        >
+                          {displayLabel}
+                        </span>
+                      </span>
+                      {pendingBadge > 0 && (
+                        <span
+                          className={`font-mono tabular-nums text-[11px] font-semibold shrink-0 ${
+                            appearance.sidebarCollapsed ? 'lg:hidden' : ''
+                          } ${
+                            isActive
+                              ? 'text-[var(--vsd-accent-fg)] opacity-90'
+                              : 'text-amber-700 dark:text-amber-400'
+                          }`}
+                        >
+                          {pendingBadge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </nav>
+
+        {/* Compact Anchored Live Feed & Sync Footer */}
+        <div className="shrink-0 p-3 border-t border-slate-200 dark:border-slate-800 text-xs">
           {appearance.sidebarCollapsed ? (
-            <div className="hidden lg:flex flex-col items-center gap-2">
+            <div className="hidden lg:flex flex-col items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => void liveMarket.refreshLive(true)}
                 disabled={liveMarket.isFetching}
-                title="Làm mới dữ liệu trực tuyến"
+                title={
+                  liveMarket.isLive
+                    ? `Làm mới dữ liệu (${liveMarket.liveTickerCount} mã · ${liveMarket.fetchedAtLabel})`
+                    : 'Làm mới dữ liệu trực tuyến'
+                }
                 aria-label="Làm mới dữ liệu trực tuyến"
                 className="p-2 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-50"
               >
@@ -327,42 +509,47 @@ export default function App() {
             </div>
           ) : null}
 
-          <div className={`space-y-3 ${appearance.sidebarCollapsed ? 'lg:hidden' : ''}`}>
-            <div className="space-y-1.5 pb-3 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium text-slate-800 dark:text-slate-200">
-                  {liveMarket.isLive ? 'Nguồn giá trực tuyến' : 'Nguồn dữ liệu phiên'}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void liveMarket.refreshLive(true)}
-                  disabled={liveMarket.isFetching}
-                  className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-3 h-3 ${liveMarket.isFetching ? 'animate-spin' : ''}`} />
-                  Làm mới
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
-                {liveMarket.isLive
+          <div className={`space-y-2 ${appearance.sidebarCollapsed ? 'lg:hidden' : ''}`}>
+            <div
+              className="flex items-center justify-between gap-2 px-1"
+              title={
+                liveMarket.isLive
                   ? `Đã cập nhật ${liveMarket.liveTickerCount} mã VN30/Midcap, VN-Index, USD/VND & DXY lúc ${liveMarket.fetchedAtLabel} (tự động mỗi 3 phút).`
-                  : liveMarket.error || 'Đang tải dữ liệu thị trường từ VNDirect & ExchangeRate API...'}
-              </p>
+                  : liveMarket.error || 'Đang tải dữ liệu thị trường từ VNDirect & ExchangeRate API'
+              }
+            >
+              <div className="min-w-0">
+                <div className="text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate">
+                  {liveMarket.isLive
+                    ? `Giá trực tuyến · ${liveMarket.fetchedAtLabel}`
+                    : 'Đang kết nối nguồn giá'}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate font-mono tabular-nums">
+                  {liveMarket.isLive
+                    ? `${liveMarket.liveTickerCount} mã · Tự động 3 phút`
+                    : 'VNDirect & Tỷ giá'}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void liveMarket.refreshLive(true)}
+                disabled={liveMarket.isFetching}
+                title="Làm mới dữ liệu thị trường"
+                aria-label="Làm mới dữ liệu thị trường"
+                className="p-1.5 rounded-lg text-emerald-700 dark:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${liveMarket.isFetching ? 'animate-spin' : ''}`} />
+              </button>
             </div>
 
-            <div className="flex items-start justify-between gap-2">
-              <div className="space-y-1 min-w-0">
-                <div className="flex items-center gap-2 text-slate-700 dark:text-slate-300 font-medium">
-                  <Cloud className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span className="truncate">
-                    {desk.user ? 'Đã đồng bộ đám mây' : 'Chế độ xem thử cục bộ'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed truncate">
+            <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 px-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <Cloud className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                <span className="text-[11px] text-slate-600 dark:text-slate-400 truncate">
                   {desk.user
-                    ? desk.user.email || desk.user.displayName || 'Tài khoản Google đã xác thực'
-                    : 'Đăng nhập Google để đồng bộ danh mục, Margin, Nhật ký lệnh và Watchlist riêng tư.'}
-                </p>
+                    ? desk.user.email || desk.user.displayName || 'Đã đồng bộ đám mây'
+                    : 'Chế độ cục bộ'}
+                </span>
               </div>
               <button
                 type="button"
@@ -380,68 +567,126 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Header Bar (Breadcrumb + Account/Theme Action) */}
-        <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="lg:hidden p-2 -ml-2 text-slate-600 dark:text-slate-300 hover:text-slate-900"
-              aria-label="Mở menu điều hướng"
-            >
-              <Menu className="w-5 h-5" />
-            </button>
-            <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 truncate">
-              <span className="hidden sm:inline font-medium text-slate-800 dark:text-slate-200">
-                VietStock Desk
-              </span>
-              <span className="hidden sm:inline" aria-hidden="true">
-                /
-              </span>
-              <span className="truncate">{currentNav.breadcrumb}</span>
+        {/* Top Header Bar: 3 balanced zones (Breadcrumb + Zone Switcher + Actions) */}
+        <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8">
+          <div className={`${containerMaxWidth} mx-auto h-full flex items-center justify-between gap-6`}>
+            {/* Zone 1: Sidebar Toggle + Contextual 2-level Breadcrumb */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Mở menu điều hướng"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  updateAppearance({ sidebarCollapsed: !appearance.sidebarCollapsed })
+                }
+                title={
+                  appearance.sidebarCollapsed
+                    ? 'Mở rộng thanh điều hướng'
+                    : 'Thu gọn thanh điều hướng'
+                }
+                aria-label={
+                  appearance.sidebarCollapsed
+                    ? 'Mở rộng thanh điều hướng'
+                    : 'Thu gọn thanh điều hướng'
+                }
+                className="hidden lg:inline-flex p-1.5 -ml-1.5 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0"
+              >
+                {appearance.sidebarCollapsed ? (
+                  <PanelLeftOpen className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </button>
+
+              <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 min-w-0">
+                <span className="hidden sm:inline font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap shrink-0">
+                  {currentGroup.label}
+                </span>
+                <span className="hidden sm:inline text-slate-300 dark:text-slate-600" aria-hidden="true">
+                  /
+                </span>
+                <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                  {currentNav.breadcrumb}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            <PWAInstallButton />
-            <AppearanceMenu
-              appearance={appearance}
-              cloudSynced={cloudSynced}
-              onUpdate={updateAppearance}
-              onReset={resetAppearance}
-              open={appearanceOpen}
-              onOpenChange={setAppearanceOpen}
-            />
+            {/* Zone 2: Clean Quick-Zone Text Links (Desktop XL+) */}
+            <nav
+              aria-label="Chuyển nhanh khu vực"
+              className="hidden xl:flex items-center gap-6 h-full shrink-0"
+            >
+              {NAV_GROUPS.map((group) => {
+                const isActiveZone = currentNav.zone === group.id;
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => navigateToZone(group.id)}
+                    className={`relative h-full inline-flex items-center text-xs font-medium whitespace-nowrap shrink-0 transition-colors duration-150 ${
+                      isActiveZone
+                        ? 'text-slate-900 dark:text-slate-100'
+                        : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                    }`}
+                  >
+                    <span>{group.shortLabel}</span>
+                    {isActiveZone && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--vsd-accent)]"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
 
-            {desk.user ? (
-              <button
-                type="button"
-                onClick={() => void desk.logout()}
-                className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Đăng xuất
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void desk.login()}
-                className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)] hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <LogIn className="w-3.5 h-3.5" />
-                Đăng nhập Google
-              </button>
-            )}
+            {/* Zone 3: Workspace Controls & Auth Action */}
+            <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton />
+              <AppearanceMenu
+                appearance={appearance}
+                cloudSynced={cloudSynced}
+                onUpdate={updateAppearance}
+                onReset={resetAppearance}
+                open={appearanceOpen}
+                onOpenChange={setAppearanceOpen}
+              />
+
+              {desk.user ? (
+                <button
+                  type="button"
+                  onClick={() => void desk.logout()}
+                  className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Đăng xuất</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void desk.login()}
+                  className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)] hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Đăng nhập Google</span>
+                </button>
+              )}
+            </div>
           </div>
         </header>
 
         {/* Subtle Sync Notification Toast */}
         {desk.syncNotice && (
-          <div className="px-4 lg:px-8 pt-4">
+          <div className="px-4 sm:px-6 lg:px-8 pt-4">
             <div
-              className={`${
-                appearance.wideLayout ? 'max-w-none' : 'max-w-7xl'
-              } mx-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200`}
+              className={`${containerMaxWidth} mx-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-200`}
             >
               <span>{desk.syncNotice}</span>
               <button
@@ -457,8 +702,8 @@ export default function App() {
         )}
 
         {/* Active Module Viewport */}
-        <main className="flex-1 px-4 lg:px-8 py-6">
-          <div className={`${appearance.wideLayout ? 'max-w-none' : 'max-w-7xl'} mx-auto`}>
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-7">
+          <div className={`${containerMaxWidth} mx-auto`}>
             {activeTab === 'overview' && (
               <OverviewDesk
                 goldenWindow={goldenWindow}
@@ -481,7 +726,7 @@ export default function App() {
                 priceAlerts={priceAlerts}
                 portfolioMetrics={portfolioMetrics}
                 settings={desk.settings}
-                onNavigate={setActiveTab}
+                onNavigate={navigateToTab}
                 onSelectSectorFilter={handleSelectSectorFilter}
                 onSelectStockDetail={handleSelectStockDetail}
               />
@@ -603,7 +848,7 @@ export default function App() {
                 scoredStocks={scoredStocks}
                 positions={desk.positions}
                 assets={desk.assets}
-                onNavigate={setActiveTab}
+                onNavigate={navigateToTab}
                 onOpenAppearance={() => setAppearanceOpen(true)}
               />
             )}
@@ -623,11 +868,9 @@ export default function App() {
         </main>
 
         {/* Quiet Institutional Disclaimer Footer */}
-        <footer className="border-t border-slate-200 dark:border-slate-800 px-4 lg:px-8 py-4 text-xs text-slate-500 dark:text-slate-400">
+        <footer className="border-t border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 py-4 text-xs text-slate-500 dark:text-slate-400">
           <div
-            className={`${
-              appearance.wideLayout ? 'max-w-none' : 'max-w-7xl'
-            } mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
+            className={`${containerMaxWidth} mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
           >
             <span>
               VietStock Desk · Hệ thống hỗ trợ thông tin &amp; kỷ luật quản trị vốn thị trường chứng khoán Việt Nam (HOSE / HNX / UPCoM).

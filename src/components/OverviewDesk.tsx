@@ -192,8 +192,8 @@ export function OverviewDesk({
   return (
     <div className="space-y-6">
       {/* Workspace Toolbar: Golden-Window Switcher + Telegram Briefing Export */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
+      <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
+        <div className="max-w-2xl">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Bàn làm việc 2 Khung giờ vàng
           </h1>
@@ -202,7 +202,7 @@ export function OverviewDesk({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <div
             role="tablist"
             aria-label="Chọn khung giờ làm việc"
@@ -384,8 +384,8 @@ export function OverviewDesk({
       />
 
       {/* Full-width 4-Column KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
           <div className="text-xs text-slate-500 dark:text-slate-400">Sức khỏe Danh mục (NAV ròng)</div>
           <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {formatVnd(portfolioMetrics.netEquity)}
@@ -406,7 +406,7 @@ export function OverviewDesk({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
           <div className="text-xs text-slate-500 dark:text-slate-400">An toàn Margin (Tỷ lệ Rtt)</div>
           <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {portfolioMetrics.rttRatio.toFixed(1)}%
@@ -436,7 +436,7 @@ export function OverviewDesk({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
           <div className="text-xs text-slate-500 dark:text-slate-400">Dòng tiền Khối ngoại &amp; Tự doanh</div>
           <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
             +{latestFlow.foreignNetBil + latestFlow.propNetBil} tỷ
@@ -446,7 +446,7 @@ export function OverviewDesk({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
           <div className="text-xs text-slate-500 dark:text-slate-400">Bộ lọc Hợp lưu (VN30 &amp; Midcap)</div>
           <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
             {buyReadyStocks.length} Đạt điểm mua
@@ -462,7 +462,7 @@ export function OverviewDesk({
 
       {/* MODE A: PRE-MARKET (08:30 - 09:00) */}
       {goldenWindow === 'PRE_MARKET' ? (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
           {/* Left Top: Overnight Macro Pulse */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -762,7 +762,7 @@ export function OverviewDesk({
       ) : (
         /* MODE B: POST-MARKET (AFTER 15:00) */
         <div className="space-y-6">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
             {/* Post-Market Breadth & Distribution Days */}
             <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
               <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">

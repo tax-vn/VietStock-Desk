@@ -277,6 +277,7 @@ export function useCloudDesk(): CloudDeskState {
             return {
               id: d.id,
               ownerId: String(v.ownerId),
+              transactionType: v.transactionType === 'SELL' ? ('SELL' as const) : ('BUY' as const),
               assetClass: v.assetClass,
               platform: v.platform,
               code: String(v.code),
@@ -757,11 +758,13 @@ export function useCloudDesk(): CloudDeskState {
       const id = makeDocId('wa');
       const cleanCode = asset.code.toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 20);
       if (cleanCode.length < 2) return;
+      const txType = asset.transactionType === 'SELL' ? 'SELL' : 'BUY';
 
       const record: WealthAsset = {
         ...asset,
         id,
         ownerId: uid ?? 'guest',
+        transactionType: txType,
         code: cleanCode,
         name: clampString(asset.name, 120) || cleanCode,
         quantity: Math.max(0.0001, Number(asset.quantity)),
@@ -772,7 +775,11 @@ export function useCloudDesk(): CloudDeskState {
 
       if (!uid) {
         setAssets((prev) => [record, ...prev]);
-        setSyncNotice(`Đã thêm tài sản ${record.code} vào danh mục cục bộ.`);
+        setSyncNotice(
+          txType === 'SELL'
+            ? `Đã ghi nhận bán ${record.code} và tự động trừ khỏi danh mục cục bộ.`
+            : `Đã thêm tài sản ${record.code} vào danh mục cục bộ.`
+        );
         return;
       }
 
@@ -780,6 +787,7 @@ export function useCloudDesk(): CloudDeskState {
       try {
         await setDoc(doc(db, 'users', uid, 'assets', id), {
           ownerId: uid,
+          transactionType: txType,
           assetClass: record.assetClass,
           platform: record.platform,
           code: record.code,
@@ -793,7 +801,11 @@ export function useCloudDesk(): CloudDeskState {
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
-        setSyncNotice(`Đã đồng bộ tài sản ${record.code} lên đám mây.`);
+        setSyncNotice(
+          txType === 'SELL'
+            ? `Đã đồng bộ giao dịch bán ${record.code} và trừ tồn kho trên đám mây.`
+            : `Đã đồng bộ tài sản ${record.code} lên đám mây.`
+        );
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, path);
       }
@@ -812,6 +824,9 @@ export function useCloudDesk(): CloudDeskState {
       const path = `users/${uid}/assets/${id}`;
       try {
         const updatePayload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+        if (patch.transactionType !== undefined) {
+          updatePayload.transactionType = patch.transactionType === 'SELL' ? 'SELL' : 'BUY';
+        }
         if (patch.assetClass !== undefined) updatePayload.assetClass = patch.assetClass;
         if (patch.platform !== undefined) updatePayload.platform = patch.platform;
         if (patch.code !== undefined) {

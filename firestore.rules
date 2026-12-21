@@ -194,11 +194,12 @@ service cloud.firestore {
         'createdAt', 'updatedAt'
       ]) &&
       data.keys().hasOnly([
-        'ownerId', 'assetClass', 'platform', 'code', 'name', 'unit',
+        'ownerId', 'transactionType', 'assetClass', 'platform', 'code', 'name', 'unit',
         'quantity', 'avgBuyPrice', 'buyDate', 'manualPrice', 'note',
         'createdAt', 'updatedAt'
       ]) &&
       isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+      (!('transactionType' in data) || (data.transactionType is string && data.transactionType in ['BUY', 'SELL'])) &&
       data.assetClass is string && data.assetClass in ['STOCK', 'FUND', 'GOLD', 'CASH'] &&
       data.platform is string && data.platform in ['VPS', 'SSI', 'ZALOPAY', 'TCBS', 'PHYSICAL_GOLD', 'OTHER'] &&
       isValidAssetCode(data.code) &&
@@ -327,7 +328,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         incoming().updatedAt == request.time &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'assetClass', 'platform', 'code', 'name', 'unit',
+          'transactionType', 'assetClass', 'platform', 'code', 'name', 'unit',
           'quantity', 'avgBuyPrice', 'buyDate', 'manualPrice', 'note', 'updatedAt'
         ]);
       allow delete: if isOwnerPath(userId) && isValidId(userId) && isValidId(assetId) && existing().ownerId == request.auth.uid;

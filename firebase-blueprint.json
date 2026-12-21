@@ -266,6 +266,11 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "transactionType": {
+          "type": "string",
+          "enum": ["BUY", "SELL"],
+          "description": "Loại giao dịch (BUY = mua mới/bổ sung, SELL = bán giảm/chốt tài sản; mặc định BUY nếu không truyền)."
+        },
         "assetClass": {
           "type": "string",
           "enum": ["STOCK", "FUND", "GOLD", "CASH"]
