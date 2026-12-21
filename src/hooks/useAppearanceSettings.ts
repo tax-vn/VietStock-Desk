@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type AccentPalette = 'slate' | 'emerald' | 'blue' | 'amber';
+export type FontFamilyOption = 'default' | 'be-vietnam' | 'manrope' | 'editorial';
 export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
 export type UiDensity = 'compact' | 'comfortable' | 'spacious';
 
 export interface AppearanceSettings {
   themeMode: ThemeMode;
   accent: AccentPalette;
+  fontFamily: FontFamilyOption;
   fontScale: FontScale;
   density: UiDensity;
   wideLayout: boolean;
@@ -17,6 +19,7 @@ export interface AppearanceSettings {
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
   themeMode: 'light',
   accent: 'slate',
+  fontFamily: 'default',
   fontScale: 'md',
   density: 'comfortable',
   wideLayout: false,
@@ -51,6 +54,13 @@ function readInitialAppearance(): AppearanceSettings {
           parsed.accent === 'slate'
             ? parsed.accent
             : DEFAULT_APPEARANCE.accent,
+        fontFamily:
+          parsed.fontFamily === 'default' ||
+          parsed.fontFamily === 'be-vietnam' ||
+          parsed.fontFamily === 'manrope' ||
+          parsed.fontFamily === 'editorial'
+            ? parsed.fontFamily
+            : DEFAULT_APPEARANCE.fontFamily,
         fontScale:
           parsed.fontScale === 'sm' ||
           parsed.fontScale === 'md' ||
@@ -105,6 +115,7 @@ export function useAppearanceSettings() {
       root.classList.remove('dark');
     }
     root.dataset.accent = appearance.accent;
+    root.dataset.font = appearance.fontFamily;
     root.dataset.density = appearance.density;
     root.style.fontSize = FONT_SCALE_PERCENT[appearance.fontScale];
 

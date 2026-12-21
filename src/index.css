@@ -72,6 +72,37 @@
   padding-bottom: 0.875rem;
 }
 
+:root[data-font="be-vietnam"] {
+  --font-display: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+}
+
+:root[data-font="manrope"] {
+  --font-display: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+}
+
+:root[data-font="editorial"] {
+  --font-display: "Source Serif 4", Georgia, Cambria, serif;
+  --font-sans: "Source Serif 4", Georgia, Cambria, serif;
+}
+
+.vsd-font-default {
+  font-family: "Public Sans", system-ui, -apple-system, sans-serif;
+}
+
+.vsd-font-be-vietnam {
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+}
+
+.vsd-font-manrope {
+  font-family: "Manrope", system-ui, -apple-system, sans-serif;
+}
+
+.vsd-font-editorial {
+  font-family: "Source Serif 4", Georgia, Cambria, serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

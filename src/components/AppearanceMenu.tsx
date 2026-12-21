@@ -14,6 +14,7 @@ import {
   DEFAULT_APPEARANCE,
   type AccentPalette,
   type AppearanceSettings,
+  type FontFamilyOption,
   type FontScale,
   type ThemeMode,
   type UiDensity,
@@ -38,6 +39,18 @@ const ACCENT_OPTIONS: { id: AccentPalette; label: string; swatchClass: string }[
   { id: 'emerald', label: 'Xanh ngọc', swatchClass: 'bg-emerald-600' },
   { id: 'blue', label: 'Xanh dương', swatchClass: 'bg-blue-600' },
   { id: 'amber', label: 'Hổ phách', swatchClass: 'bg-amber-600' },
+];
+
+const FONT_FAMILY_OPTIONS: {
+  id: FontFamilyOption;
+  label: string;
+  subtitle: string;
+  previewClass: string;
+}[] = [
+  { id: 'default', label: 'Tiêu chuẩn', subtitle: 'Public Sans', previewClass: 'vsd-font-default' },
+  { id: 'be-vietnam', label: 'Hiện đại', subtitle: 'Be Vietnam Pro', previewClass: 'vsd-font-be-vietnam' },
+  { id: 'manrope', label: 'Gọn nét', subtitle: 'Manrope', previewClass: 'vsd-font-manrope' },
+  { id: 'editorial', label: 'Báo chí', subtitle: 'Source Serif 4', previewClass: 'vsd-font-editorial' },
 ];
 
 const FONT_SCALE_OPTIONS: { id: FontScale; label: string; sample: string }[] = [
@@ -98,6 +111,7 @@ export function AppearanceMenu({
   const isModified =
     appearance.themeMode !== DEFAULT_APPEARANCE.themeMode ||
     appearance.accent !== DEFAULT_APPEARANCE.accent ||
+    appearance.fontFamily !== DEFAULT_APPEARANCE.fontFamily ||
     appearance.fontScale !== DEFAULT_APPEARANCE.fontScale ||
     appearance.density !== DEFAULT_APPEARANCE.density ||
     appearance.wideLayout !== DEFAULT_APPEARANCE.wideLayout ||
@@ -207,7 +221,44 @@ export function AppearanceMenu({
             </div>
           </div>
 
-          {/* 3. Font Scale */}
+          {/* 3. Font Family */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-700 dark:text-slate-300">Kiểu chữ (Font)</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Số liệu giữ cố định
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {FONT_FAMILY_OPTIONS.map((opt) => {
+                const active = appearance.fontFamily === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdate({ fontFamily: opt.id })}
+                    className={`px-2.5 py-2 rounded-lg border text-left flex items-center justify-between gap-2 transition-colors ${
+                      active
+                        ? 'border-[var(--vsd-accent)] bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100'
+                        : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-300 dark:hover:border-slate-700 hover:text-slate-900 dark:hover:text-slate-200'
+                    }`}
+                  >
+                    <span className={`min-w-0 ${opt.previewClass}`}>
+                      <span className="block text-xs font-semibold leading-tight truncate">
+                        {opt.label}
+                      </span>
+                      <span className="block text-[10px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {opt.subtitle}
+                      </span>
+                    </span>
+                    {active && <Check className="w-3.5 h-3.5 shrink-0 text-[var(--vsd-accent)]" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4. Font Scale */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-700 dark:text-slate-300">Cỡ chữ hiển thị</span>
