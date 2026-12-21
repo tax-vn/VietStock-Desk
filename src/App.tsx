@@ -344,7 +344,7 @@ export default function App() {
   const containerMaxWidth = appearance.wideLayout ? 'max-w-none' : 'max-w-[1400px]';
 
   return (
-    <div className="min-h-screen flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip flex bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       {/* Mobile Sidebar Backdrop */}
       {mobileMenuOpen && (
         <div
@@ -651,7 +651,7 @@ export default function App() {
             </nav>
 
             {/* Zone 3: Workspace Controls & Auth Action */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
               <PWAInstallButton />
               <AppearanceMenu
                 appearance={appearance}
@@ -707,8 +707,8 @@ export default function App() {
         )}
 
         {/* Active Module Viewport */}
-        <main className="flex-1 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-7">
-          <div className={`${containerMaxWidth} mx-auto`}>
+        <main className="flex-1 min-w-0 w-full px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-7">
+          <div className={`${containerMaxWidth} mx-auto w-full min-w-0`}>
             {activeTab === 'overview' && (
               <OverviewDesk
                 goldenWindow={goldenWindow}
@@ -899,7 +899,7 @@ export default function App() {
       {/* Fixed Mobile Bottom Navigation Bar (< lg) */}
       <nav
         aria-label="Điều hướng nhanh trên điện thoại"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur pb-[env(safe-area-inset-bottom)]"
       >
         <div className="grid grid-cols-5">
           {(

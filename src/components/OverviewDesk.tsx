@@ -190,92 +190,97 @@ export function OverviewDesk({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6 min-w-0">
       {/* Workspace Toolbar: Golden-Window Switcher + Telegram Briefing Export */}
-      <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-4">
-        <div className="max-w-2xl">
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+      <div className="flex flex-col xl:flex-row xl:items-end xl:justify-between gap-3.5 sm:gap-4 min-w-0">
+        <div className="max-w-2xl min-w-0">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
             Bàn làm việc 2 Khung giờ vàng
           </h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
             Quy trình Top-Down cho phong cách đánh sóng ngành trung hạn (1–6 tháng) trên nhóm VN30 &amp; Midcap thanh khoản cao.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-2.5 w-full xl:w-auto min-w-0">
           <div
             role="tablist"
             aria-label="Chọn khung giờ làm việc"
-            className="inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80"
+            className="grid grid-cols-2 sm:inline-flex items-center p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80 w-full sm:w-auto"
           >
             <button
               type="button"
               role="tab"
               aria-selected={goldenWindow === 'PRE_MARKET'}
               onClick={() => onChangeGoldenWindow('PRE_MARKET')}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+              className={`px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 ${
                 goldenWindow === 'PRE_MARKET'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <Clock className="w-3.5 h-3.5" />
-              Trước phiên (08:30–09:00)
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Trước phiên (08:30)</span>
+              <span className="hidden sm:inline">Trước phiên (08:30–09:00)</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={goldenWindow === 'POST_MARKET'}
               onClick={() => onChangeGoldenWindow('POST_MARKET')}
-              className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+              className={`px-2.5 sm:px-3.5 py-2 sm:py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap flex items-center justify-center gap-1.5 ${
                 goldenWindow === 'POST_MARKET'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
               }`}
             >
-              <TrendingUp className="w-3.5 h-3.5" />
-              Sau phiên (Sau 15:00)
+              <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+              <span className="sm:hidden">Sau phiên (15:00)</span>
+              <span className="hidden sm:inline">Sau phiên (Sau 15:00)</span>
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={onRefreshLive}
-            disabled={isFetching}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 disabled:opacity-60"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-            {isFetching ? 'Đang cập nhật...' : 'Cập nhật dữ liệu'}
-          </button>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
+            <button
+              type="button"
+              onClick={onRefreshLive}
+              disabled={isFetching}
+              className="px-2.5 sm:px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${isFetching ? 'animate-spin' : ''}`} />
+              <span className="truncate">{isFetching ? 'Đang tải...' : 'Cập nhật giá'}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleCopyTelegramBrief}
-            className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5"
-          >
-            {copiedTelegram ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-600" />
-                Đã sao chép bản tin Telegram
-              </>
-            ) : (
-              <>
-                <Copy className="w-3.5 h-3.5" />
-                Sao chép mẫu Telegram
-              </>
-            )}
-          </button>
+            <button
+              type="button"
+              onClick={handleCopyTelegramBrief}
+              className="px-2.5 sm:px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1.5"
+            >
+              {copiedTelegram ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <span className="truncate">Đã sao chép</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 shrink-0" />
+                  <span className="sm:hidden truncate">Mẫu Telegram</span>
+                  <span className="hidden sm:inline">Sao chép mẫu Telegram</span>
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
 
       {/* Focal Anchor: Market Regime Traffic Light Banner */}
       <section
         aria-label="Đèn tín hiệu trạng thái thị trường"
-        className={`rounded-xl border border-slate-200 dark:border-slate-800 p-5 ${regimeInfo.borderAccent}`}
+        className={`rounded-xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 ${regimeInfo.borderAccent}`}
       >
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 sm:gap-5 min-w-0">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-slate-500 dark:text-slate-400">
               <span>Đèn tín hiệu thị trường chung</span>
               <span aria-hidden="true">·</span>
               <span>Phiên {latestTradingDate}</span>
@@ -293,30 +298,30 @@ export function OverviewDesk({
               )}
             </div>
             <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-              <h2 className={`text-xl font-bold tracking-tight ${regimeInfo.textClass}`}>
+              <h2 className={`text-lg sm:text-xl font-bold tracking-tight ${regimeInfo.textClass}`}>
                 {regimeInfo.label}
               </h2>
-              <span className="text-sm text-slate-700 dark:text-slate-300">
+              <span className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
                 {regimeInfo.signal}
               </span>
             </div>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               Trần tỷ trọng cổ phiếu: <strong className="text-slate-900 dark:text-slate-100">{regimeInfo.allocation}</strong>
-              <span className="mx-2" aria-hidden="true">·</span>
+              <span className="mx-1.5 sm:mx-2" aria-hidden="true">·</span>
               Kỷ luật Margin: <strong className="text-slate-900 dark:text-slate-100">{regimeInfo.marginRule}</strong>
             </p>
           </div>
 
           {/* Interactive Regime Test Switcher + Key Index Readout */}
-          <div className="flex flex-wrap items-center gap-6 shrink-0">
-            <div className="grid grid-cols-3 gap-5 font-mono tabular-nums text-right">
-              <div>
-                <div className="text-xs font-sans text-slate-500 dark:text-slate-400">VN-Index</div>
-                <div className="text-base font-bold text-slate-900 dark:text-slate-100">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 sm:gap-6 w-full xl:w-auto min-w-0">
+            <div className="grid grid-cols-3 gap-2 sm:gap-5 font-mono tabular-nums text-left sm:text-right w-full sm:w-auto">
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-sans text-slate-500 dark:text-slate-400">VN-Index</div>
+                <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                   {latestSession.vnIndex.toLocaleString('vi-VN', { minimumFractionDigits: 1 })}
                 </div>
                 <div
-                  className={`text-xs ${
+                  className={`text-[11px] sm:text-xs ${
                     latestSession.changePct >= 0
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-rose-600 dark:text-rose-400'
@@ -325,13 +330,13 @@ export function OverviewDesk({
                   {formatSignedPct(latestSession.changePct)}
                 </div>
               </div>
-              <div>
-                <div className="text-xs font-sans text-slate-500 dark:text-slate-400">VN30</div>
-                <div className="text-base font-bold text-slate-900 dark:text-slate-100">
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-sans text-slate-500 dark:text-slate-400">VN30</div>
+                <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                   {latestSession.vn30.toLocaleString('vi-VN', { minimumFractionDigits: 1 })}
                 </div>
                 <div
-                  className={`text-xs ${
+                  className={`text-[11px] sm:text-xs ${
                     vn30ChangePct >= 0
                       ? 'text-emerald-600 dark:text-emerald-400'
                       : 'text-rose-600 dark:text-rose-400'
@@ -340,28 +345,28 @@ export function OverviewDesk({
                   {formatSignedPct(vn30ChangePct)}
                 </div>
               </div>
-              <div>
-                <div className="text-xs font-sans text-slate-500 dark:text-slate-400">Thanh khoản</div>
-                <div className="text-base font-bold text-slate-900 dark:text-slate-100">
+              <div className="min-w-0">
+                <div className="text-[11px] sm:text-xs font-sans text-slate-500 dark:text-slate-400">Thanh khoản</div>
+                <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                   {(latestSession.valueBilVnd / 1000).toFixed(1)}k tỷ
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400">
+                <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
                   {latestSession.pctAboveMa20}% &gt;MA20
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-col gap-1">
+            <div className="flex flex-col gap-1 w-full sm:w-auto">
               <span className="text-[11px] text-slate-500 dark:text-slate-400">
                 Giả lập kịch bản thị trường
               </span>
-              <div className="inline-flex items-center p-0.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700">
+              <div className="grid grid-cols-3 sm:inline-flex items-center p-0.5 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-slate-200 dark:border-slate-700 w-full sm:w-auto">
                 {(['Uptrend', 'Sideway', 'Downtrend'] as MarketRegime[]).map((r) => (
                   <button
                     key={r}
                     type="button"
                     onClick={() => onChangeRegime(r)}
-                    className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                    className={`px-2 sm:px-2.5 py-1.5 sm:py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap text-center ${
                       regime === r
                         ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
                         : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -383,14 +388,16 @@ export function OverviewDesk({
         onNavigate={onNavigate}
       />
 
-      {/* Full-width 4-Column KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-stretch">
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Sức khỏe Danh mục (NAV ròng)</div>
-          <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+      {/* Full-width 4-Column KPI Summary Strip (2x2 on mobile) */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4 items-stretch">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4 flex flex-col justify-between min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
+            Sức khỏe Danh mục (NAV ròng)
+          </div>
+          <div className="mt-1 sm:mt-1.5 text-base sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 truncate">
             {formatVnd(portfolioMetrics.netEquity)}
           </div>
-          <div className="mt-1 text-xs font-mono tabular-nums flex items-center gap-2">
+          <div className="mt-1 text-[11px] sm:text-xs font-mono tabular-nums flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span
               className={
                 portfolioMetrics.unrealizedPnl >= 0
@@ -406,12 +413,14 @@ export function OverviewDesk({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div className="text-xs text-slate-500 dark:text-slate-400">An toàn Margin (Tỷ lệ Rtt)</div>
-          <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4 flex flex-col justify-between min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
+            An toàn Margin (Tỷ lệ Rtt)
+          </div>
+          <div className="mt-1 sm:mt-1.5 text-base sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 truncate">
             {portfolioMetrics.rttRatio.toFixed(1)}%
           </div>
-          <div className="mt-1 text-xs flex items-center gap-2">
+          <div className="mt-1 text-[11px] sm:text-xs flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
             <span
               className={
                 portfolioMetrics.marginStatus === 'SAFE'
@@ -436,25 +445,36 @@ export function OverviewDesk({
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Dòng tiền Khối ngoại &amp; Tự doanh</div>
-          <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">
-            +{latestFlow.foreignNetBil + latestFlow.propNetBil} tỷ
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4 flex flex-col justify-between min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
+            Dòng tiền Khối ngoại &amp; Tự doanh
           </div>
-          <div className="mt-1 text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400">
+          <div
+            className={`mt-1 sm:mt-1.5 text-base sm:text-xl font-bold font-mono tabular-nums truncate ${
+              latestFlow.foreignNetBil + latestFlow.propNetBil >= 0
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {latestFlow.foreignNetBil + latestFlow.propNetBil >= 0 ? '+' : ''}
+            {latestFlow.foreignNetBil + latestFlow.propNetBil} tỷ
+          </div>
+          <div className="mt-1 text-[11px] sm:text-xs font-mono tabular-nums text-slate-500 dark:text-slate-400 leading-snug">
             Ngoại {latestFlow.foreignNetBil >= 0 ? '+' : ''}{latestFlow.foreignNetBil} tỷ · Tự doanh {latestFlow.propNetBil >= 0 ? '+' : ''}{latestFlow.propNetBil} tỷ
           </div>
         </div>
 
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 flex flex-col justify-between">
-          <div className="text-xs text-slate-500 dark:text-slate-400">Bộ lọc Hợp lưu (VN30 &amp; Midcap)</div>
-          <div className="mt-1.5 text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3 sm:p-4 flex flex-col justify-between min-w-0">
+          <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
+            Bộ lọc Hợp lưu (VN30 &amp; Midcap)
+          </div>
+          <div className="mt-1 sm:mt-1.5 text-base sm:text-xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 truncate">
             {buyReadyStocks.length} Đạt điểm mua
           </div>
-          <div className="mt-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+          <div className="mt-1 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums leading-snug">
             {scoredStocks.filter((s) => s.classification === 'WATCH').length} Theo dõi ·{' '}
             <span className="text-rose-600 dark:text-rose-400">
-              {riskAlertStocks.length} Cảnh báo rủi ro
+              {riskAlertStocks.length} Rủi ro
             </span>
           </div>
         </div>
@@ -462,12 +482,12 @@ export function OverviewDesk({
 
       {/* MODE A: PRE-MARKET (08:30 - 09:00) */}
       {goldenWindow === 'PRE_MARKET' ? (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6 items-stretch">
           {/* Left Top: Overnight Macro Pulse */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                   1. Xung lực Vĩ mô &amp; Tiền tệ trước phiên
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -477,7 +497,7 @@ export function OverviewDesk({
               <button
                 type="button"
                 onClick={() => onNavigate('macro')}
-                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto"
               >
                 Chi tiết Vĩ mô <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -516,11 +536,11 @@ export function OverviewDesk({
           </section>
 
           {/* Right Top: Portfolio Discipline, T+2.5 & Margin Check */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col justify-between">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col justify-between min-w-0">
             <div>
-              <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                     2. Kiểm tra Kỷ luật Danh mục, Margin &amp; T+2.5
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -530,7 +550,7 @@ export function OverviewDesk({
                 <button
                   type="button"
                   onClick={() => onNavigate('portfolio')}
-                  className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto"
                 >
                   Quản trị Danh mục <ArrowRight className="w-3.5 h-3.5" />
                 </button>
@@ -580,9 +600,9 @@ export function OverviewDesk({
                       return (
                         <div
                           key={pos.id}
-                          className="py-2 flex items-center justify-between gap-3 text-xs"
+                          className="py-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs"
                         >
-                          <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
                             <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
                               {pos.ticker}
                             </span>
@@ -617,17 +637,17 @@ export function OverviewDesk({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+            <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
               <span>Sức mua còn lại: {formatVnd(portfolioMetrics.buyingPower)}</span>
               <span>Lãi Margin ước tính: {formatVnd(portfolioMetrics.dailyMarginInterest)}/ngày</span>
             </div>
           </section>
 
           {/* Left Bottom: Upcoming Corporate Events & Insider Activity */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                   3. Sự kiện GDKHQ, Cổ tức &amp; Giao dịch Nội bộ
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -637,7 +657,7 @@ export function OverviewDesk({
               <button
                 type="button"
                 onClick={() => onNavigate('fundamental')}
-                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto"
               >
                 Lịch sự kiện đầy đủ <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -677,10 +697,10 @@ export function OverviewDesk({
           </section>
 
           {/* Right Bottom: Pre-Market Watchlist Pivot Triggers */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                   4. Kịch bản Hành động Watchlist hôm nay
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -690,7 +710,7 @@ export function OverviewDesk({
               <button
                 type="button"
                 onClick={() => onNavigate('screener')}
-                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto"
               >
                 Mở Bộ lọc <ArrowRight className="w-3.5 h-3.5" />
               </button>
@@ -708,7 +728,7 @@ export function OverviewDesk({
                     <div
                       key={item.id}
                       onClick={() => stock && onSelectStockDetail(stock.ticker)}
-                      className="py-3 flex items-start justify-between gap-4 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 -mx-2 px-2 rounded-lg transition-colors"
+                      className="py-3 px-1.5 sm:px-2 flex items-start justify-between gap-3 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-lg transition-colors"
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-xs">
@@ -761,13 +781,13 @@ export function OverviewDesk({
         </div>
       ) : (
         /* MODE B: POST-MARKET (AFTER 15:00) */
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-stretch">
+        <div className="space-y-4 sm:space-y-6 min-w-0">
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6 items-stretch">
             {/* Post-Market Breadth & Distribution Days */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-              <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                     1. Độ rộng Thị trường &amp; Nhật ký Phân phối / FTD
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -777,16 +797,16 @@ export function OverviewDesk({
                 <button
                   type="button"
                   onClick={() => onNavigate('macro')}
-                  className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto"
                 >
                   Biểu đồ VN-Index <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-4 py-4 border-b border-slate-100 dark:border-slate-800/80 font-mono tabular-nums">
-                <div>
-                  <div className="text-xs font-sans text-slate-500 dark:text-slate-400">Tăng / Giảm</div>
-                  <div className="text-base font-bold mt-0.5">
+              <div className="grid grid-cols-3 gap-2 sm:gap-4 py-3.5 sm:py-4 border-b border-slate-100 dark:border-slate-800/80 font-mono tabular-nums">
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs font-sans text-slate-500 dark:text-slate-400">Tăng / Giảm</div>
+                  <div className="text-sm sm:text-base font-bold mt-0.5">
                     <span className="text-emerald-600 dark:text-emerald-400">
                       {latestSession.advancers}
                     </span>
@@ -796,15 +816,15 @@ export function OverviewDesk({
                     </span>
                   </div>
                 </div>
-                <div>
-                  <div className="text-xs font-sans text-slate-500 dark:text-slate-400">Mã &gt; MA20</div>
-                  <div className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs font-sans text-slate-500 dark:text-slate-400">Mã &gt; MA20</div>
+                  <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                     {latestSession.pctAboveMa20}%
                   </div>
                 </div>
-                <div>
-                  <div className="text-xs font-sans text-slate-500 dark:text-slate-400">Mã &gt; MA50</div>
-                  <div className="text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
+                <div className="min-w-0">
+                  <div className="text-[11px] sm:text-xs font-sans text-slate-500 dark:text-slate-400">Mã &gt; MA50</div>
+                  <div className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 mt-0.5">
                     {latestSession.pctAboveMa50}%
                   </div>
                 </div>
@@ -813,8 +833,8 @@ export function OverviewDesk({
               <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {vnIndexSessions.filter((s) => s.eventTag).map((ev) => (
                   <div key={ev.date} className="py-3 flex items-start justify-between gap-3">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
                         <span className="font-mono tabular-nums font-semibold text-slate-900 dark:text-slate-100">
                           {ev.date}
                         </span>
@@ -848,10 +868,10 @@ export function OverviewDesk({
             </section>
 
             {/* Post-Market Sector RS Rotation */}
-            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-              <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-                <div>
-                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                     2. Xếp hạng Sức mạnh Ngành (RS 3 tháng)
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -861,7 +881,7 @@ export function OverviewDesk({
                 <button
                   type="button"
                   onClick={() => onNavigate('flow')}
-                  className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto"
                 >
                   Dòng tiền chi tiết <ArrowRight className="w-3.5 h-3.5" />
                 </button>
@@ -873,15 +893,16 @@ export function OverviewDesk({
                     key={sec.id}
                     type="button"
                     onClick={() => onSelectSectorFilter(sec.sector)}
-                    className="w-full py-2.5 flex items-center justify-between gap-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 -mx-2 px-2 rounded-lg transition-colors"
+                    className="w-full py-2.5 px-1.5 sm:px-2 flex items-center justify-between gap-2.5 sm:gap-4 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-lg transition-colors"
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between text-xs mb-1">
-                        <span className="font-medium text-slate-900 dark:text-slate-100">
+                      <div className="flex items-center justify-between gap-2 text-xs mb-1">
+                        <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
                           {sec.rsRank}. {sec.sector}
                         </span>
-                        <span className="font-mono tabular-nums text-slate-600 dark:text-slate-400">
-                          RS {sec.rs3M} · {sec.waveStage}
+                        <span className="font-mono tabular-nums text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 shrink-0">
+                          RS {sec.rs3M}
+                          <span className="hidden sm:inline"> · {sec.waveStage}</span>
                         </span>
                       </div>
                       <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
@@ -897,8 +918,14 @@ export function OverviewDesk({
                         />
                       </div>
                     </div>
-                    <div className="text-right font-mono tabular-nums text-xs shrink-0 w-24">
-                      <div className="text-emerald-600 dark:text-emerald-400 font-medium">
+                    <div className="text-right font-mono tabular-nums text-[11px] sm:text-xs shrink-0 w-20 sm:w-24">
+                      <div
+                        className={`font-medium ${
+                          sec.change1M >= 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
                         {formatSignedPct(sec.change1M, 1)} (1M)
                       </div>
                       <div className="text-slate-500 dark:text-slate-400 truncate">
@@ -912,10 +939,10 @@ export function OverviewDesk({
           </div>
 
           {/* Post-Market Screener Highlight Split: Buy Ready vs Risk Alerts */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5">
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <div>
-                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-4 pb-3.5 sm:pb-4 border-b border-slate-200 dark:border-slate-800">
+              <div className="min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
                   3. Kết quả Lọc Hợp lưu Sau phiên (Top Điểm cao &amp; Cảnh báo Rủi ro)
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
@@ -925,43 +952,42 @@ export function OverviewDesk({
               <button
                 type="button"
                 onClick={() => onNavigate('screener')}
-                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                className="text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 inline-flex items-center gap-1 whitespace-nowrap shrink-0 self-start sm:self-auto"
               >
                 Mở Ma trận đầy đủ <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 pt-4">
-              <div className="lg:col-span-2 overflow-x-auto">
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6 pt-4">
+              <div className="lg:col-span-2 min-w-0">
                 <div className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-2">
                   Nhóm Đạt điểm mua (Điểm ≥ 75 · Xu hướng &gt; MA20/MA50)
                 </div>
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
-                      <th className="py-2 text-left font-medium">Mã / Sàn</th>
-                      <th className="py-2 text-left font-medium">Ngành</th>
-                      <th className="py-2 text-right font-medium">Giá đóng cửa</th>
-                      <th className="py-2 text-right font-medium">Vol / TB20</th>
-                      <th className="py-2 text-left font-medium pl-3">Mẫu hình</th>
-                      <th className="py-2 text-right font-medium">Điểm</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                    {buyReadyStocks.slice(0, 6).map((s) => (
-                      <tr
-                        key={s.ticker}
-                        onClick={() => onSelectStockDetail(s.ticker)}
-                        className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
-                      >
-                        <td className="py-2.5">
-                          <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+
+                {/* Mobile Card List for Buy-Ready Stocks */}
+                <div className="md:hidden space-y-2">
+                  {buyReadyStocks.slice(0, 6).map((s) => (
+                    <div
+                      key={s.ticker}
+                      onClick={() => onSelectStockDetail(s.ticker)}
+                      className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 cursor-pointer active:bg-slate-50 dark:active:bg-slate-800/50 transition-colors"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
                             {s.ticker}
                           </span>
-                          <span className="text-slate-400 ml-1.5">{s.exchange}</span>
-                        </td>
-                        <td className="py-2.5 text-slate-600 dark:text-slate-300">{s.sector}</td>
-                        <td className="py-2.5 text-right font-mono tabular-nums">
+                          <span className="text-[11px] text-slate-400">{s.exchange}</span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                            · {s.sector}
+                          </span>
+                        </div>
+                        <span className="font-mono tabular-nums text-xs font-bold text-emerald-700 dark:text-emerald-400 shrink-0">
+                          {s.totalScore}đ
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-xs font-mono tabular-nums">
+                        <div>
                           <span className="text-slate-900 dark:text-slate-100 font-medium">
                             {formatPriceK(s.price)}
                           </span>{' '}
@@ -976,47 +1002,107 @@ export function OverviewDesk({
                           >
                             {formatSignedPct(s.changePct)}
                           </span>
-                        </td>
-                        <td className="py-2.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                          {s.volRatio20d.toFixed(2)}x
-                        </td>
-                        <td className="py-2.5 pl-3 text-slate-600 dark:text-slate-400">
-                          {s.basePattern}
-                        </td>
-                        <td className="py-2.5 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
-                          {s.totalScore}
-                        </td>
+                        </div>
+                        <span className="text-slate-500 dark:text-slate-400">
+                          Vol {s.volRatio20d.toFixed(2)}x
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {s.basePattern}
+                      </div>
+                    </div>
+                  ))}
+                  {buyReadyStocks.length === 0 && (
+                    <div className="py-5 px-3 text-center text-xs text-slate-500 dark:text-slate-400 rounded-lg border border-dashed border-slate-200 dark:border-slate-800">
+                      Trạng thái thị trường hiện tại ({regime}) tạm khóa tín hiệu mở mua mới để bảo toàn vốn.
+                    </div>
+                  )}
+                </div>
+
+                {/* Desktop Table for Buy-Ready Stocks */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
+                        <th className="py-2 text-left font-medium">Mã / Sàn</th>
+                        <th className="py-2 text-left font-medium">Ngành</th>
+                        <th className="py-2 text-right font-medium">Giá đóng cửa</th>
+                        <th className="py-2 text-right font-medium">Vol / TB20</th>
+                        <th className="py-2 text-left font-medium pl-3">Mẫu hình</th>
+                        <th className="py-2 text-right font-medium">Điểm</th>
                       </tr>
-                    ))}
-                    {buyReadyStocks.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="py-6 text-center text-slate-500 dark:text-slate-400">
-                          Trạng thái thị trường hiện tại ({regime}) tạm khóa tín hiệu mở mua mới để bảo toàn vốn.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                      {buyReadyStocks.slice(0, 6).map((s) => (
+                        <tr
+                          key={s.ticker}
+                          onClick={() => onSelectStockDetail(s.ticker)}
+                          className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+                        >
+                          <td className="py-2.5">
+                            <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                              {s.ticker}
+                            </span>
+                            <span className="text-slate-400 ml-1.5">{s.exchange}</span>
+                          </td>
+                          <td className="py-2.5 text-slate-600 dark:text-slate-300">{s.sector}</td>
+                          <td className="py-2.5 text-right font-mono tabular-nums">
+                            <span className="text-slate-900 dark:text-slate-100 font-medium">
+                              {formatPriceK(s.price)}
+                            </span>{' '}
+                            <span
+                              className={
+                                s.bandStatus === 'CEILING'
+                                  ? 'text-purple-600 dark:text-purple-400 font-semibold'
+                                  : s.changePct >= 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400'
+                              }
+                            >
+                              {formatSignedPct(s.changePct)}
+                            </span>
+                          </td>
+                          <td className="py-2.5 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
+                            {s.volRatio20d.toFixed(2)}x
+                          </td>
+                          <td className="py-2.5 pl-3 text-slate-600 dark:text-slate-400">
+                            {s.basePattern}
+                          </td>
+                          <td className="py-2.5 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                            {s.totalScore}
+                          </td>
+                        </tr>
+                      ))}
+                      {buyReadyStocks.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-6 text-center text-slate-500 dark:text-slate-400">
+                            Trạng thái thị trường hiện tại ({regime}) tạm khóa tín hiệu mở mua mới để bảo toàn vốn.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
 
-              <div className="border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 pt-4 lg:pt-0 lg:pl-6">
+              <div className="border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 pt-4 lg:pt-0 lg:pl-6 min-w-0">
                 <div className="text-xs font-semibold text-rose-700 dark:text-rose-400 mb-2 flex items-center gap-1.5">
-                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                   Cảnh báo Rủi ro (Kỹ thuật / BCTC)
                 </div>
                 <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                  {riskAlertStocks.map((s) => (
+                  {riskAlertStocks.slice(0, 8).map((s) => (
                     <div
                       key={s.ticker}
                       onClick={() => onSelectStockDetail(s.ticker)}
-                      className="py-2.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 -mx-2 px-2 rounded-lg transition-colors"
+                      className="py-2.5 px-1.5 sm:px-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40 rounded-lg transition-colors"
                     >
-                      <div className="flex items-center justify-between font-mono tabular-nums text-xs">
-                        <span className="font-bold text-slate-900 dark:text-slate-100">
+                      <div className="flex items-center justify-between gap-2 font-mono tabular-nums text-xs">
+                        <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
                           {s.ticker}{' '}
                           <span className="font-sans font-normal text-slate-500">· {s.sector}</span>
                         </span>
-                        <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                        <span className="text-rose-600 dark:text-rose-400 font-semibold shrink-0">
                           {formatSignedPct(s.changePct)} · {s.totalScore}đ
                         </span>
                       </div>

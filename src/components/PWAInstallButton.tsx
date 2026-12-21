@@ -17,11 +17,12 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => void install()}
-        className="px-3 py-2 text-xs font-medium rounded-lg border border-emerald-600/30 bg-emerald-600 text-white hover:bg-emerald-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+        aria-label="Cài Web App"
+        title="Cài Web App"
+        className="px-2 sm:px-3 py-2 text-xs font-medium rounded-lg border border-emerald-600/30 bg-emerald-600 text-white hover:bg-emerald-700 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">Cài Web App</span>
-        <span className="sm:hidden">Cài App</span>
       </button>
     );
   }
@@ -32,12 +33,12 @@ export const PWAInstallButton: React.FC = () => {
       <button
         type="button"
         onClick={() => setShowGuide(true)}
-        className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+        aria-label={isIOS ? 'Cài trên iOS' : 'Cài Web App'}
+        className="px-2 sm:px-3 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
         title="Cài VietStock Desk ra màn hình chính như ứng dụng độc lập"
       >
         <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
         <span className="hidden sm:inline">{isIOS ? 'Cài trên iOS' : 'Cài Web App'}</span>
-        <span className="sm:hidden">App</span>
       </button>
 
       {showGuide && (
