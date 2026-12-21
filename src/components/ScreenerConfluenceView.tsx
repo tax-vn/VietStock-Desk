@@ -1,14 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   Bookmark,
   BookmarkCheck,
   Brain,
+  Loader2,
   Plus,
   Search,
   ShieldAlert,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -52,6 +54,12 @@ interface ScreenerConfluenceViewProps {
   onRemoveWatchlist: (ticker: string) => Promise<void>;
   onSyncExtraTickers: (tickers: string[]) => Promise<void>;
   onQuickAddPosition: (stock: ScoredStock) => void;
+  portfolioAssetTickers?: string[];
+  onAddCustomTicker: (
+    ticker: string,
+    preferredSector?: string
+  ) => Promise<{ ok: boolean; message: string; ticker?: string }>;
+  onRemoveCustomTicker: (ticker: string) => void;
 }
 
 const BUCKET_LABELS: Record<WatchlistBucket, string> = {
@@ -73,13 +81,26 @@ export function ScreenerConfluenceView({
   onRemoveWatchlist,
   onSyncExtraTickers,
   onQuickAddPosition,
+  portfolioAssetTickers = [],
+  onAddCustomTicker,
+  onRemoveCustomTicker,
 }: ScreenerConfluenceViewProps) {
   const [search, setSearch] = useState('');
   const [exchangeFilter, setExchangeFilter] = useState<'ALL' | Exchange>('ALL');
-  const [groupFilter, setGroupFilter] = useState<'ALL' | StockGroup>('ALL');
+  const [groupFilter, setGroupFilter] = useState<'ALL' | StockGroup | 'CUSTOM'>('ALL');
   const [sectorFilter, setSectorFilter] = useState<string>(initialSectorFilter || 'ALL');
   const [bucketFilter, setBucketFilter] = useState<'ALL' | WatchlistBucket>('ALL');
   const [showWeights, setShowWeights] = useState(false);
+
+  // Quick-add custom ticker directly into Screener matrix
+  const [showAddTickerBar, setShowAddTickerBar] = useState(false);
+  const [newTickerInput, setNewTickerInput] = useState('');
+  const [newTickerSector, setNewTickerSector] = useState('AUTO');
+  const [addingTicker, setAddingTicker] = useState(false);
+  const [importingUserTickers, setImportingUserTickers] = useState(false);
+  const [addTickerMsg, setAddTickerMsg] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
 
   const [draftWeights, setDraftWeights] = useState({
     weightMacro: settings.weightMacro,
@@ -101,6 +122,19 @@ export function ScreenerConfluenceView({
   );
 
   const watchlistSet = useMemo(() => new Set(watchlist.map((w) => w.ticker)), [watchlist]);
+  const existingTickerSet = useMemo(() => new Set(scoredStocks.map((s) => s.ticker)), [scoredStocks]);
+
+  const missingUserTickers = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          portfolioAssetTickers
+            .map((t) => t.toUpperCase().replace(/[^A-Z0-9]/g, '').trim())
+            .filter((t) => /^[A-Z0-9]{2,10}$/.test(t) && !existingTickerSet.has(t))
+        )
+      ),
+    [portfolioAssetTickers, existingTickerSet]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toUpperCase();
@@ -108,13 +142,60 @@ export function ScreenerConfluenceView({
       .filter((s) => {
         if (q && !s.ticker.includes(q) && !s.name.toUpperCase().includes(q)) return false;
         if (exchangeFilter !== 'ALL' && s.exchange !== exchangeFilter) return false;
-        if (groupFilter !== 'ALL' && s.group !== groupFilter) return false;
+        if (groupFilter === 'CUSTOM') {
+          if (!s.isCustom) return false;
+        } else if (groupFilter !== 'ALL' && s.group !== groupFilter) {
+          return false;
+        }
         if (sectorFilter !== 'ALL' && s.sector !== sectorFilter) return false;
         if (bucketFilter !== 'ALL' && s.classification !== bucketFilter) return false;
         return true;
       })
       .sort((a, b) => b.totalScore - a.totalScore);
   }, [scoredStocks, search, exchangeFilter, groupFilter, sectorFilter, bucketFilter]);
+
+  const handleSubmitAddTicker = async (e: FormEvent) => {
+    e.preventDefault();
+    const clean = newTickerInput.toUpperCase().replace(/[^A-Z0-9]/g, '').trim();
+    if (clean.length < 2) {
+      setAddTickerMsg({ kind: 'error', text: 'Vui lòng nhập mã cổ phiếu hợp lệ (VD: DGC, NLG, FRT, VCI).' });
+      return;
+    }
+    setAddingTicker(true);
+    setAddTickerMsg(null);
+    try {
+      const res = await onAddCustomTicker(clean, newTickerSector);
+      setAddTickerMsg({ kind: res.ok ? 'success' : 'error', text: res.message });
+      if (res.ok) {
+        setNewTickerInput('');
+        if (res.ticker) setSelectedTicker(res.ticker);
+      }
+    } finally {
+      setAddingTicker(false);
+    }
+  };
+
+  const handleImportMissingUserTickers = async () => {
+    if (missingUserTickers.length === 0) return;
+    setImportingUserTickers(true);
+    setAddTickerMsg(null);
+    let added = 0;
+    try {
+      for (const ticker of missingUserTickers.slice(0, 12)) {
+        const res = await onAddCustomTicker(ticker, 'AUTO');
+        if (res.ok) added += 1;
+      }
+      setAddTickerMsg({
+        kind: added > 0 ? 'success' : 'error',
+        text:
+          added > 0
+            ? `Đã nạp và chấm điểm thêm ${added} mã cổ phiếu từ danh mục tài sản / Watchlist của bạn.`
+            : 'Không thể tải dữ liệu cho các mã còn thiếu lúc này. Vui lòng thử lại.',
+      });
+    } finally {
+      setImportingUserTickers(false);
+    }
+  };
 
   const activeStock = useMemo(
     () => (selectedTicker ? scoredStocks.find((s) => s.ticker === selectedTicker) ?? null : null),
@@ -237,6 +318,9 @@ export function ScreenerConfluenceView({
   const buyCount = scoredStocks.filter((s) => s.classification === 'BUY_READY').length;
   const watchCount = scoredStocks.filter((s) => s.classification === 'WATCH').length;
   const riskCount = scoredStocks.filter((s) => s.classification === 'RISK_ALERT').length;
+  const vn30Count = scoredStocks.filter((s) => s.group === 'VN30').length;
+  const midcapCount = scoredStocks.filter((s) => s.group === 'MIDCAP' && !s.isCustom).length;
+  const customCount = scoredStocks.filter((s) => s.isCustom).length;
 
   return (
     <div className="space-y-6">
@@ -602,13 +686,13 @@ export function ScreenerConfluenceView({
       </section>
 
       {/* Bucket Summary & Filter Bar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80">
+      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-4 space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex items-center gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800/80 overflow-x-auto max-w-full">
             <button
               type="button"
               onClick={() => setBucketFilter('ALL')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 bucketFilter === 'ALL'
                   ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -619,7 +703,7 @@ export function ScreenerConfluenceView({
             <button
               type="button"
               onClick={() => setBucketFilter('BUY_READY')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 bucketFilter === 'BUY_READY'
                   ? 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -630,7 +714,7 @@ export function ScreenerConfluenceView({
             <button
               type="button"
               onClick={() => setBucketFilter('WATCH')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 bucketFilter === 'WATCH'
                   ? 'bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -641,7 +725,7 @@ export function ScreenerConfluenceView({
             <button
               type="button"
               onClick={() => setBucketFilter('RISK_ALERT')}
-              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
                 bucketFilter === 'RISK_ALERT'
                   ? 'bg-white dark:bg-slate-900 text-rose-700 dark:text-rose-400 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400'
@@ -651,34 +735,35 @@ export function ScreenerConfluenceView({
             </button>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="relative">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2">
+            <div className="relative col-span-2 sm:col-span-1">
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Tìm mã cổ phiếu..."
-                className="pl-8 pr-3 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 w-44"
+                className="pl-8 pr-3 py-2 sm:py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 w-full sm:w-40"
               />
             </div>
 
             <select
               aria-label="Lọc theo nhóm cổ phiếu"
               value={groupFilter}
-              onChange={(e) => setGroupFilter(e.target.value as 'ALL' | StockGroup)}
-              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
+              onChange={(e) => setGroupFilter(e.target.value as 'ALL' | StockGroup | 'CUSTOM')}
+              className="px-2.5 py-2 sm:py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
             >
-              <option value="ALL">VN30 &amp; Midcap</option>
-              <option value="VN30">Chỉ VN30</option>
-              <option value="MIDCAP">Chỉ Midcap</option>
+              <option value="ALL">VN30 &amp; Midcap ({scoredStocks.length})</option>
+              <option value="VN30">Chỉ VN30 ({vn30Count})</option>
+              <option value="MIDCAP">Chỉ Midcap ({midcapCount})</option>
+              {customCount > 0 && <option value="CUSTOM">Mã tự thêm ({customCount})</option>}
             </select>
 
             <select
               aria-label="Lọc theo sàn giao dịch"
               value={exchangeFilter}
               onChange={(e) => setExchangeFilter(e.target.value as 'ALL' | Exchange)}
-              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
+              className="px-2.5 py-2 sm:py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
             >
               <option value="ALL">Tất cả sàn</option>
               <option value="HOSE">HOSE (±7%)</option>
@@ -690,7 +775,7 @@ export function ScreenerConfluenceView({
               aria-label="Lọc theo nhóm ngành"
               value={sectorFilter}
               onChange={(e) => setSectorFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200"
+              className="px-2.5 py-2 sm:py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 col-span-2 sm:col-span-1"
             >
               <option value="ALL">Tất cả ngành</option>
               {SECTOR_RS_RANKINGS.map((sec) => (
@@ -698,12 +783,250 @@ export function ScreenerConfluenceView({
                   {sec.sector}
                 </option>
               ))}
+              <option value="Cổ phiếu tự thêm">Cổ phiếu tự thêm</option>
             </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowAddTickerBar((v) => !v);
+                setAddTickerMsg(null);
+              }}
+              className="col-span-2 sm:col-span-1 px-3 py-2 sm:py-1.5 text-xs font-semibold rounded-lg bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)] hover:opacity-90 transition-opacity inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Thêm mã vào Bộ lọc
+            </button>
           </div>
         </div>
 
-        {/* High-Density Screener Table */}
-        <div className="overflow-x-auto">
+        {/* Collapsible Quick-Add Custom Ticker Bar */}
+        {showAddTickerBar && (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 p-3.5 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Thêm mã cổ phiếu bất kỳ (HOSE / HNX / UPCoM) vào Bảng chấm điểm Hợp lưu
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Hệ thống tự tải giá khớp trực tuyến, lịch sử 120 phiên (MA20/MA50, RS3M, Pivot, Cắt lỗ) và chỉ số P/E, P/B, ROE từ VNDirect.
+                </p>
+              </div>
+              {missingUserTickers.length > 0 && (
+                <button
+                  type="button"
+                  disabled={importingUserTickers}
+                  onClick={() => void handleImportMissingUserTickers()}
+                  className="px-3 py-1.5 text-xs font-medium rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/70 disabled:opacity-60 inline-flex items-center gap-1.5 whitespace-nowrap self-start sm:self-auto"
+                >
+                  {importingUserTickers ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Plus className="w-3.5 h-3.5" />
+                  )}
+                  Nạp nhanh {missingUserTickers.length} mã từ Tài sản &amp; Watchlist
+                </button>
+              )}
+            </div>
+
+            <form
+              onSubmit={(e) => void handleSubmitAddTicker(e)}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+            >
+              <input
+                type="text"
+                value={newTickerInput}
+                onChange={(e) => setNewTickerInput(e.target.value.toUpperCase())}
+                placeholder="Nhập mã CP (VD: DGC, NLG, FRT, VCI, TNG...)"
+                maxLength={10}
+                className="sm:col-span-5 px-3 py-2 text-xs font-mono uppercase rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[var(--vsd-accent)]"
+              />
+              <select
+                aria-label="Chọn nhóm ngành cho mã tự thêm"
+                value={newTickerSector}
+                onChange={(e) => setNewTickerSector(e.target.value)}
+                className="sm:col-span-4 px-3 py-2 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200"
+              >
+                <option value="AUTO">Tự nhận diện ngành theo tên DN</option>
+                {SECTOR_RS_RANKINGS.map((sec) => (
+                  <option key={sec.id} value={sec.sector}>
+                    {sec.sector}
+                  </option>
+                ))}
+                <option value="Cổ phiếu tự thêm">Cổ phiếu tự thêm</option>
+              </select>
+              <button
+                type="submit"
+                disabled={addingTicker}
+                className="sm:col-span-3 px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 hover:opacity-90 disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap"
+              >
+                {addingTicker ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5" />
+                )}
+                {addingTicker ? 'Đang tải & chấm...' : 'Thêm & Chấm điểm'}
+              </button>
+            </form>
+
+            {addTickerMsg && (
+              <div
+                role="status"
+                className={`rounded-lg border px-3 py-2 text-xs ${
+                  addTickerMsg.kind === 'success'
+                    ? 'border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/80 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                    : 'border-rose-200 dark:border-rose-900/70 bg-rose-50/80 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300'
+                }`}
+              >
+                {addTickerMsg.text}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Mobile Touch-Friendly Card List (< md) */}
+        <div className="md:hidden space-y-2.5">
+          {filtered.map((s) => {
+            const inWatch = watchlistSet.has(s.ticker);
+            const isSelected = selectedTicker === s.ticker;
+            return (
+              <div
+                key={s.ticker}
+                onClick={() => setSelectedTicker(s.ticker)}
+                className={`rounded-xl border p-3.5 space-y-2.5 transition-colors cursor-pointer ${
+                  isSelected
+                    ? 'border-emerald-500/70 bg-emerald-50/60 dark:bg-emerald-950/25'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/40 active:bg-slate-100 dark:active:bg-slate-800/60'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-mono font-bold text-sm text-slate-900 dark:text-slate-100">
+                        {s.ticker}
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {s.exchange} · {s.group}
+                      </span>
+                      {s.isCustom && (
+                        <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          Tự thêm
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                      {s.sector} · {s.basePattern}
+                    </div>
+                  </div>
+
+                  <div className="text-right font-mono tabular-nums shrink-0">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {formatPriceK(s.price)}
+                    </div>
+                    <div
+                      className={`text-[11px] font-medium ${
+                        s.bandStatus === 'CEILING'
+                          ? 'text-purple-600 dark:text-purple-400'
+                          : s.bandStatus === 'FLOOR'
+                            ? 'text-sky-600 dark:text-sky-400'
+                            : s.changePct >= 0
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {formatSignedPct(s.changePct)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-slate-200/70 dark:border-slate-800 text-[11px] font-mono tabular-nums">
+                  <div>
+                    <span className="font-sans text-[10px] text-slate-500 block">Tổng điểm</span>
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      {s.totalScore}/100
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-sans text-[10px] text-slate-500 block">GTGD 20p</span>
+                    <span className="text-slate-700 dark:text-slate-300">{s.avgVal20dBil} tỷ</span>
+                  </div>
+                  <div>
+                    <span className="font-sans text-[10px] text-slate-500 block">Vol/TB20</span>
+                    <span
+                      className={
+                        s.volRatio20d >= 1.5
+                          ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                          : 'text-slate-700 dark:text-slate-300'
+                      }
+                    >
+                      {s.volRatio20d.toFixed(2)}x
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-sans text-[10px] text-slate-500 block">Cách SL</span>
+                    <span className="text-slate-700 dark:text-slate-300">
+                      -{s.distanceToStopPct.toFixed(1)}%
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 pt-1.5">
+                  <span
+                    className={`text-xs font-semibold ${
+                      s.classification === 'BUY_READY'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : s.classification === 'RISK_ALERT'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  >
+                    {BUCKET_LABELS[s.classification]}
+                  </span>
+
+                  <div className="flex items-center gap-1">
+                    {s.isCustom && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveCustomTicker(s.ticker);
+                          if (selectedTicker === s.ticker) setSelectedTicker(null);
+                        }}
+                        aria-label={`Gỡ mã ${s.ticker}`}
+                        className="p-2 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleToggleWatchlist(s);
+                      }}
+                      aria-label={inWatch ? `Gỡ ${s.ticker} khỏi Watchlist` : `Lưu ${s.ticker} vào Watchlist`}
+                      className="p-2 rounded-lg text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    >
+                      {inWatch ? (
+                        <BookmarkCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <Bookmark className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {filtered.length === 0 && (
+            <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+              Không có cổ phiếu nào khớp điều kiện lọc hiện tại. Hãy nới lỏng bộ lọc hoặc bấm &ldquo;Thêm mã vào Bộ lọc&rdquo;.
+            </div>
+          )}
+        </div>
+
+        {/* High-Density Screener Table (Desktop >= md) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-xs">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
@@ -747,6 +1070,11 @@ export function ScreenerConfluenceView({
                       </span>
                       <span className="text-slate-400 mx-1">·</span>
                       <span className="text-slate-500 dark:text-slate-400">{s.group}</span>
+                      {s.isCustom && (
+                        <span className="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          Tự thêm
+                        </span>
+                      )}
                     </td>
                     <td className="py-2.5 pr-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                       {s.sector}
@@ -826,29 +1154,45 @@ export function ScreenerConfluenceView({
                       </span>
                     </td>
                     <td className="py-2.5 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void handleToggleWatchlist(s);
-                        }}
-                        title={inWatch ? 'Gỡ khỏi Watchlist' : 'Thêm vào Watchlist'}
-                        className="p-1.5 rounded-md text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
-                      >
-                        {inWatch ? (
-                          <BookmarkCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                        ) : (
-                          <Bookmark className="w-4 h-4" />
+                      <div className="inline-flex items-center justify-end gap-0.5">
+                        {s.isCustom && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onRemoveCustomTicker(s.ticker);
+                              if (selectedTicker === s.ticker) setSelectedTicker(null);
+                            }}
+                            title="Gỡ mã tự thêm khỏi Bộ lọc"
+                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleToggleWatchlist(s);
+                          }}
+                          title={inWatch ? 'Gỡ khỏi Watchlist' : 'Thêm vào Watchlist'}
+                          className="p-1.5 rounded-md text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                        >
+                          {inWatch ? (
+                            <BookmarkCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Bookmark className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
               })}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={13} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                    Không có cổ phiếu nào khớp điều kiện lọc hiện tại. Hãy nới lỏng bộ lọc ngành hoặc sàn.
+                  <td colSpan={14} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                    Không có cổ phiếu nào khớp điều kiện lọc hiện tại. Hãy nới lỏng bộ lọc ngành/sàn hoặc bấm &ldquo;Thêm mã vào Bộ lọc&rdquo;.
                   </td>
                 </tr>
               )}

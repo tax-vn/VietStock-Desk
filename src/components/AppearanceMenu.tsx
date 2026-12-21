@@ -127,21 +127,21 @@ export function AppearanceMenu({
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label="Tùy chỉnh giao diện"
-        className={`px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vsd-accent)] ${
+        className={`px-2.5 sm:px-3 py-2 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--vsd-accent)] ${
           open
             ? 'border-[var(--vsd-accent)] bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-slate-100'
             : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
         }`}
       >
         <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-        <span>Giao diện</span>
+        <span className="hidden sm:inline">Giao diện</span>
       </button>
 
       {open && (
         <div
           role="dialog"
           aria-label="Cài đặt giao diện hiển thị"
-          className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-[82vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg z-50 p-4 space-y-4 text-left"
+          className="absolute right-0 mt-2 w-[min(calc(100vw-1.5rem),20rem)] max-h-[82vh] overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-lg z-50 p-4 space-y-4 text-left"
         >
           <div className="flex items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
             <div>

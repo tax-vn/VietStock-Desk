@@ -2,15 +2,40 @@
 // Compatible with both Node.js (server.ts) and Cloudflare Workers (worker.ts)
 
 export const TRACKED_TICKERS = [
-  { ticker: 'MBB', sector: 'Ngân hàng' },
-  { ticker: 'SSI', sector: 'Chứng khoán' },
-  { ticker: 'HPG', sector: 'Thép & Vật liệu' },
+  // Full 30 official HOSE VN30 constituents
+  { ticker: 'ACB', sector: 'Ngân hàng' },
+  { ticker: 'BID', sector: 'Ngân hàng' },
+  { ticker: 'BSR', sector: 'Dầu khí & Hàng không' },
   { ticker: 'CTG', sector: 'Ngân hàng' },
+  { ticker: 'FPT', sector: 'Công nghệ & Viễn thông' },
+  { ticker: 'GAS', sector: 'Dầu khí & Hàng không' },
+  { ticker: 'GVR', sector: 'Thép & Vật liệu' },
+  { ticker: 'HDB', sector: 'Ngân hàng' },
+  { ticker: 'HPG', sector: 'Thép & Vật liệu' },
+  { ticker: 'LPB', sector: 'Ngân hàng' },
+  { ticker: 'MBB', sector: 'Ngân hàng' },
+  { ticker: 'MCH', sector: 'Bán lẻ & Tiêu dùng' },
+  { ticker: 'MSN', sector: 'Bán lẻ & Tiêu dùng' },
   { ticker: 'MWG', sector: 'Bán lẻ & Tiêu dùng' },
+  { ticker: 'SAB', sector: 'Bán lẻ & Tiêu dùng' },
+  { ticker: 'SHB', sector: 'Ngân hàng' },
+  { ticker: 'SSB', sector: 'Ngân hàng' },
+  { ticker: 'SSI', sector: 'Chứng khoán' },
+  { ticker: 'STB', sector: 'Ngân hàng' },
+  { ticker: 'TCB', sector: 'Ngân hàng' },
+  { ticker: 'TCX', sector: 'Chứng khoán' },
+  { ticker: 'VCB', sector: 'Ngân hàng' },
+  { ticker: 'VHM', sector: 'Bất động sản' },
+  { ticker: 'VIB', sector: 'Ngân hàng' },
+  { ticker: 'VIC', sector: 'Bất động sản' },
+  { ticker: 'VJC', sector: 'Dầu khí & Hàng không' },
+  { ticker: 'VNM', sector: 'Bán lẻ & Tiêu dùng' },
+  { ticker: 'VPB', sector: 'Ngân hàng' },
+  { ticker: 'VPL', sector: 'Bán lẻ & Tiêu dùng' },
+  { ticker: 'VRE', sector: 'Bán lẻ & Tiêu dùng' },
+  // 10 liquid Midcap leaders across HOSE / HNX / UPCoM
   { ticker: 'MBS', sector: 'Chứng khoán' },
   { ticker: 'FTS', sector: 'Chứng khoán' },
-  { ticker: 'TCB', sector: 'Ngân hàng' },
-  { ticker: 'ACB', sector: 'Ngân hàng' },
   { ticker: 'VHC', sector: 'Xuất khẩu' },
   { ticker: 'CTD', sector: 'Đầu tư công' },
   { ticker: 'PVS', sector: 'Dầu khí & Hàng không' },
@@ -305,6 +330,83 @@ export async function fetchVndirectHistory(
   return data;
 }
 
+interface FinfoStockPriceRow {
+  code?: string;
+  date?: string;
+  close?: number;
+  high?: number;
+  low?: number;
+  adClose?: number;
+  adHigh?: number;
+  adLow?: number;
+  nmVolume?: number;
+  ptVolume?: number;
+}
+
+async function fetchBatchedVndirectStockPrices(
+  tickers: string[],
+  lookbackDays = 125
+): Promise<Map<string, DchartResponse>> {
+  const resultMap = new Map<string, DchartResponse>();
+  if (tickers.length === 0) return resultMap;
+
+  const sinceIso = new Date(Date.now() - lookbackDays * 86400_000).toISOString().slice(0, 10);
+  const chunkSize = 10;
+  const chunks: string[][] = [];
+  for (let i = 0; i < tickers.length; i += chunkSize) {
+    chunks.push(tickers.slice(i, i + chunkSize));
+  }
+
+  const responses = await Promise.all(
+    chunks.map(async (chunk) => {
+      const url = `https://api-finfo.vndirect.com.vn/v4/stock_prices?sort=date:asc&q=code:${chunk.join(
+        ','
+      )}~date:gte:${sinceIso}&size=2000`;
+      const resp = await fetchJsonWithTimeout<{ data?: FinfoStockPriceRow[] }>(url, 7500);
+      return Array.isArray(resp?.data) ? resp.data : [];
+    })
+  );
+
+  const grouped = new Map<string, FinfoStockPriceRow[]>();
+  for (const rows of responses) {
+    for (const row of rows) {
+      const code = String(row.code || '').toUpperCase().trim();
+      if (!code || !row.date) continue;
+      const list = grouped.get(code);
+      if (list) list.push(row);
+      else grouped.set(code, [row]);
+    }
+  }
+
+  for (const [code, rows] of grouped.entries()) {
+    rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+    const t: number[] = [];
+    const c: number[] = [];
+    const h: number[] = [];
+    const l: number[] = [];
+    const v: number[] = [];
+    for (const row of rows) {
+      const closeVal = Number(row.adClose || row.close || 0);
+      if (!Number.isFinite(closeVal) || closeVal <= 0) continue;
+      const highVal = Number(row.adHigh || row.high || closeVal);
+      const lowVal = Number(row.adLow || row.low || closeVal);
+      const volVal = Number(row.nmVolume ?? row.ptVolume ?? 0);
+      const ts = Math.floor(new Date(`${String(row.date).slice(0, 10)}T08:00:00Z`).getTime() / 1000);
+      if (!Number.isFinite(ts)) continue;
+      t.push(ts);
+      c.push(closeVal);
+      h.push(Number.isFinite(highVal) && highVal > 0 ? highVal : closeVal);
+      l.push(Number.isFinite(lowVal) && lowVal > 0 ? lowVal : closeVal);
+      v.push(Number.isFinite(volVal) && volVal >= 0 ? volVal : 0);
+    }
+    if (c.length >= 5) {
+      resultMap.set(code, { t, c, h, l, v, s: 'ok' });
+    }
+  }
+
+  return resultMap;
+}
+
 export async function fetchVndirectSymbolInfo(symbol: string): Promise<VndirectSymbolInfo | null> {
   if (!/^[A-Z0-9]{2,10}$/.test(symbol)) return null;
   const cached = symbolInfoCache.get(symbol);
@@ -379,7 +481,7 @@ async function fetchVndirectRatios(
   if (tickers.length === 0) return out;
   const codeList = tickers.join(',');
   const ratioCodes = 'PRICE_TO_EARNINGS,PRICE_TO_BOOK,ROAE_TR_AVG5Q';
-  const url = `https://finfo-api.vndirect.com.vn/v4/ratios/latest?filter=ratioCode:${ratioCodes}&where=code:${codeList}&size=120`;
+  const url = `https://finfo-api.vndirect.com.vn/v4/ratios/latest?filter=ratioCode:${ratioCodes}&where=code:${codeList}&size=300`;
   const resp = await fetchJsonWithTimeout<{
     data?: Array<{ code?: string; ratioCode?: string; value?: number }>;
   }>(url, 4500);
@@ -432,12 +534,19 @@ export interface BatchCustomQuote {
   price: number;
   refPrice: number;
   changePct: number;
+  avgVal20dBil: number;
   aboveMa20: boolean;
   aboveMa50: boolean;
+  rs3M: number;
+  basePattern: string;
+  technicalScoreRaw: number;
   pivotPrice: number;
   stopLossRef: number;
   volRatio20d: number;
   lastDate: string;
+  pe?: number;
+  pb?: number;
+  roe?: number;
 }
 
 export async function fetchBatchTickerQuotes(
@@ -450,51 +559,108 @@ export async function fetchBatchTickerQuotes(
         .map((t) => t.trim().toUpperCase())
         .filter((t) => /^[A-Z0-9]{2,10}$/.test(t))
     )
-  ).slice(0, 15);
+  ).slice(0, 25);
 
   const out: Record<string, BatchCustomQuote> = {};
   if (uniqueTickers.length === 0) return out;
 
-  const results = await Promise.all(
-    uniqueTickers.map(async (ticker) => {
-      const [hist, info] = await Promise.all([
-        fetchVndirectHistory(ticker, 90),
-        fetchVndirectSymbolInfo(ticker),
-      ]);
-      if (!hist || !hist.c || !hist.t || hist.c.length < 2) return null;
-      const closes = hist.c;
-      const highs = hist.h ?? closes;
-      const lows = hist.l ?? closes;
-      const vols = hist.v ?? [];
-      const n = closes.length;
-      const lastK = closes[n - 1];
-      const prevK = closes[n - 2];
-      const ma20 = avg(closes.slice(-20));
-      const ma50 = avg(closes.slice(-50));
-      const avgVol20 = avg(vols.slice(-20));
-      const latestVol = vols[n - 1] || 0;
-      const high20K = Math.max(...highs.slice(-20));
-      const low10K = Math.min(...lows.slice(-10));
-      const rawStopK = Math.max(low10K * 0.99, lastK * 0.93);
-      return {
-        ticker,
-        name: info?.name || ticker,
-        exchange: info?.exchange || 'HOSE',
-        price: roundToStep(lastK * 1000),
-        refPrice: roundToStep(prevK * 1000),
-        changePct: prevK > 0 ? Number((((lastK - prevK) / prevK) * 100).toFixed(2)) : 0,
-        aboveMa20: lastK >= ma20,
-        aboveMa50: lastK >= ma50,
-        pivotPrice: roundToStep(high20K * 1000),
-        stopLossRef: roundToStep(Math.min(rawStopK, lastK * 0.965) * 1000),
-        volRatio20d: avgVol20 > 0 ? Number((latestVol / avgVol20).toFixed(2)) : 1,
-        lastDate: formatIsoDate(hist.t[n - 1]),
-      } satisfies BatchCustomQuote;
-    })
-  );
+  const [ratiosMap, results] = await Promise.all([
+    fetchVndirectRatios(uniqueTickers),
+    Promise.all(
+      uniqueTickers.map(async (ticker) => {
+        const [hist, info] = await Promise.all([
+          fetchVndirectHistory(ticker, 120),
+          fetchVndirectSymbolInfo(ticker),
+        ]);
+        if (!hist || !hist.c || !hist.t || hist.c.length < 2) return null;
+        const closes = hist.c;
+        const highs = hist.h ?? closes;
+        const lows = hist.l ?? closes;
+        const vols = hist.v ?? [];
+        const n = closes.length;
+        const lastK = closes[n - 1];
+        const prevK = closes[n - 2];
+        const ma20 = avg(closes.slice(-20));
+        const ma50 = avg(closes.slice(-50));
+        const aboveMa20 = lastK >= ma20;
+        const aboveMa50 = lastK >= ma50;
+
+        const volSlice20 = vols.slice(-20);
+        const avgVol20 = avg(volSlice20);
+        const latestVol = vols[n - 1] || 0;
+        const volRatio20d = avgVol20 > 0 ? Number((latestVol / avgVol20).toFixed(2)) : 1;
+
+        const vals20 = closes
+          .slice(-20)
+          .map((c, idx) => (c * (volSlice20[idx] || 0)) / 1_000_000);
+        const avgVal20dBil = Math.max(1, Math.round(avg(vals20)));
+
+        const c3M = closes[Math.max(0, n - 61)];
+        const return3M = c3M > 0 ? ((lastK - c3M) / c3M) * 100 : 0;
+        const rs3M = computeRsScore(return3M, 0);
+
+        const high20K = Math.max(...highs.slice(-20));
+        const low10K = Math.min(...lows.slice(-10));
+        const rawStopK = Math.max(low10K * 0.99, lastK * 0.93);
+        const changePct = prevK > 0 ? Number((((lastK - prevK) / prevK) * 100).toFixed(2)) : 0;
+        const distFromHigh20Pct = high20K > 0 ? ((high20K - lastK) / high20K) * 100 : 10;
+
+        let basePattern = 'Đi ngang tích lũy';
+        if (aboveMa20 && aboveMa50 && distFromHigh20Pct <= 1.5 && volRatio20d >= 1.3) {
+          basePattern = 'Vượt đỉnh 20 phiên kèm Vol lớn';
+        } else if (aboveMa20 && aboveMa50 && distFromHigh20Pct <= 4) {
+          basePattern = 'Siết nền sát đỉnh 20 phiên';
+        } else if (aboveMa20 && aboveMa50) {
+          basePattern = 'Xu hướng tăng trên MA20/MA50';
+        } else if (!aboveMa20 && aboveMa50) {
+          basePattern = 'Kiểm định hỗ trợ MA50';
+        } else if (!aboveMa20 && !aboveMa50 && changePct < -2) {
+          basePattern = 'Suy yếu dưới MA20 & MA50';
+        } else {
+          basePattern = 'Tích lũy dưới đường MA20';
+        }
+
+        let techScore = 30;
+        if (aboveMa20) techScore += 18;
+        if (aboveMa50) techScore += 16;
+        if (distFromHigh20Pct <= 3) techScore += 14;
+        else if (distFromHigh20Pct <= 7) techScore += 8;
+        if (volRatio20d >= 1.4 && changePct > 0) techScore += 12;
+        else if (volRatio20d >= 1.1 && changePct >= 0) techScore += 6;
+        if (rs3M >= 75) techScore += 10;
+        else if (rs3M >= 60) techScore += 5;
+
+        return {
+          ticker,
+          name: info?.name || ticker,
+          exchange: info?.exchange || 'HOSE',
+          price: roundToStep(lastK * 1000),
+          refPrice: roundToStep(prevK * 1000),
+          changePct,
+          avgVal20dBil,
+          aboveMa20,
+          aboveMa50,
+          rs3M,
+          basePattern,
+          technicalScoreRaw: clamp(Math.round(techScore), 15, 98),
+          pivotPrice: roundToStep(high20K * 1000),
+          stopLossRef: roundToStep(Math.min(rawStopK, lastK * 0.965) * 1000),
+          volRatio20d,
+          lastDate: formatIsoDate(hist.t[n - 1]),
+        } satisfies BatchCustomQuote;
+      })
+    ),
+  ]);
 
   for (const r of results) {
-    if (r) out[r.ticker] = r;
+    if (!r) continue;
+    const ratios = ratiosMap[r.ticker];
+    out[r.ticker] = {
+      ...r,
+      pe: ratios?.pe,
+      pb: ratios?.pb,
+      roe: ratios?.roe,
+    };
   }
   return out;
 }
@@ -524,17 +690,22 @@ async function buildLiveMarketSnapshot(): Promise<LiveMarketPayload> {
   if (usdVnd) sources.add('Open ExchangeRate API (USD/VND)');
   if (dxySeries || us10ySeries) sources.add('Yahoo Finance (DXY / US10Y)');
 
-  const stockHistories = new Map<string, DchartResponse>();
-  const batchSize = 6;
-  for (let i = 0; i < TRACKED_TICKERS.length; i += batchSize) {
-    const chunk = TRACKED_TICKERS.slice(i, i + batchSize);
-    const results = await Promise.all(
-      chunk.map(async (item) => ({
+  // Batch fetch 125-day OHLCV for all 40 tracked tickers in just 4 HTTP requests (fast & Cloudflare Workers safe)
+  const stockHistories = await fetchBatchedVndirectStockPrices(
+    TRACKED_TICKERS.map((t) => t.ticker),
+    125
+  );
+
+  // Fallback to DChart only for any ticker missing from Finfo batch (capped to keep subrequests low)
+  const missingTickers = TRACKED_TICKERS.filter((t) => !stockHistories.has(t.ticker)).slice(0, 8);
+  if (missingTickers.length > 0) {
+    const fallbackResults = await Promise.all(
+      missingTickers.map(async (item) => ({
         ticker: item.ticker,
         hist: await fetchVndirectHistory(item.ticker, 120),
       }))
     );
-    for (const r of results) {
+    for (const r of fallbackResults) {
       if (r.hist) stockHistories.set(r.ticker, r.hist);
     }
   }

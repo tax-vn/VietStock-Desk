@@ -128,6 +128,7 @@ export interface StockRecord {
   technicalScoreRaw: number; // 0..100 normalized
   nonFinancial?: NonFinancialFundamentals;
   bank?: BankFundamentals;
+  isCustom?: boolean;
 }
 
 export interface ScoredStock extends StockRecord {

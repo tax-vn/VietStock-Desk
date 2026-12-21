@@ -63,6 +63,7 @@ function loadSavedTelegramConfig(): { botToken: string; chatId: string } {
 
 const MODULE_GUIDES: {
   tab: NavTab;
+  zone: string;
   order: string;
   title: string;
   purpose: string;
@@ -70,67 +71,84 @@ const MODULE_GUIDES: {
 }[] = [
   {
     tab: 'overview',
+    zone: 'Tin tức & Thị trường',
     order: '01',
     title: 'Tổng quan 2 Khung giờ vàng',
-    purpose: 'Bàn điều khiển trung tâm cho 2 thời điểm quan trọng nhất trong ngày giao dịch.',
+    purpose: 'Bàn điều khiển trung tâm cho 2 thời điểm quan trọng nhất trong ngày giao dịch (08:30 & sau 15:00).',
     howToUse:
-      'Chuyển giữa khung 08:30–09:00 (trước phiên) để xem bối cảnh vĩ mô/margin và Sau 15:00 để rà soát ngày phân phối, nhóm ngành dẫn sóng và top mã đạt điểm Hợp lưu.',
-  },
-  {
-    tab: 'macro',
-    order: '02',
-    title: 'Vĩ mô & Trạng thái thị trường',
-    purpose: 'Đánh giá xu hướng chung VN-Index (Uptrend / Sideway / Downtrend) trước khi chọn cổ phiếu.',
-    howToUse:
-      'Theo dõi tỷ giá USD/VND, DXY, lợi suất trái phiếu Mỹ US10Y, lãi suất OMO và số ngày phân phối trong 25 phiên gần nhất để tự quyết định tỷ trọng giải ngân.',
-  },
-  {
-    tab: 'flow',
-    order: '03',
-    title: 'Dòng tiền & Sóng ngành',
-    purpose: 'Xác định dòng tiền thông minh (Khối ngoại, Tự doanh) đang xoay trục vào nhóm ngành nào.',
-    howToUse:
-      'Sắp xếp nhóm ngành theo sức mạnh tương đối RS 1M/3M. Bấm trực tiếp vào tên ngành để lọc nhanh các cổ phiếu đầu ngành sang Bộ lọc Hợp lưu.',
+      'Chuyển đổi giữa khung Trước phiên (kiểm tra Vĩ mô, tỷ trọng cổ phiếu, lịch hàng T+2.5) và Sau phiên (đếm ngày phân phối VN-Index, sóng ngành RS và Top mã đạt điểm Hợp lưu cao nhất).',
   },
   {
     tab: 'news',
-    order: '04',
-    title: 'Tin tức Tin cậy & Gợi ý Cổ phiếu',
-    purpose: 'Tổng hợp tự động tin tài chính từ CafeF, Vietstock, VnEconomy, VnExpress và chấm điểm tác động.',
+    zone: 'Tin tức & Thị trường',
+    order: '02',
+    title: 'Tin tức & Gợi ý Cổ phiếu',
+    purpose: 'Tổng hợp tự động tin tài chính chính thống từ CafeF, Vietstock, VnEconomy, VnExpress và chấm điểm tác động.',
     howToUse:
-      'Gõ bất kỳ mã cổ phiếu nào (VD: FPT, BID, MBB...) vào ô tra cứu để đọc tin riêng theo mã đó, hoặc bấm AI Tổng hợp chiến lược tin tức theo từng nhóm ngành.',
+      'Gõ bất kỳ mã CP nào (VD: FPT, BID, MBB, DGC...) vào ô tra cứu để đọc tin riêng theo mã, hoặc bấm AI Tổng hợp chiến lược tin tức theo từng nhóm ngành. Bật công tắc cộng điểm tin tức để đồng bộ sang Bộ lọc.',
   },
   {
-    tab: 'fundamental',
-    order: '05',
-    title: 'Cơ bản chuẩn VAS & Lịch sự kiện',
-    purpose: 'Soi chất lượng lợi nhuận và dòng tiền doanh nghiệp theo chuẩn kế toán Việt Nam.',
+    tab: 'macro',
+    zone: 'Tin tức & Thị trường',
+    order: '03',
+    title: 'Vĩ mô & Trạng thái thị trường',
+    purpose: 'Đánh giá xu hướng chung VN-Index (Uptrend / Sideway / Downtrend) trước khi quyết định giải ngân.',
     howToUse:
-      'Kiểm tra tỷ lệ CFO/LNST, tăng trưởng doanh thu/lợi nhuận, định giá P/E–P/B (hoặc NIM, CASA, LLR với Ngân hàng) và lịch chốt quyền cổ tức, phát hành thêm.',
+      'Theo dõi tỷ giá USD/VND, chỉ số DXY, lợi suất US10Y, lãi suất OMO và số ngày phân phối trong 25 phiên gần nhất để kiểm soát tỷ trọng cổ phiếu/tiền mặt kỷ luật.',
+  },
+  {
+    tab: 'flow',
+    zone: 'Tin tức & Thị trường',
+    order: '04',
+    title: 'Dòng tiền & Sóng ngành',
+    purpose: 'Nhận diện dòng tiền Khối ngoại, Tự doanh đang luân chuyển mạnh vào nhóm ngành dẫn dắt nào.',
+    howToUse:
+      'Sắp xếp nhóm ngành theo sức mạnh tương đối RS 1M/3M. Bấm trực tiếp vào tên ngành hoặc mã đầu ngành để mở nhanh sang Bộ lọc Hợp lưu.',
   },
   {
     tab: 'screener',
-    order: '06',
-    title: 'Bộ lọc & Chấm điểm Hợp lưu + AI',
-    purpose: 'Chấm điểm tổng hợp 4 trụ cột (Vĩ mô · Ngành · Cơ bản · Kỹ thuật + Tin tức) và tự tùy chỉnh trọng số.',
+    zone: 'Tin tức & Thị trường',
+    order: '05',
+    title: 'Bộ lọc & Chấm điểm Hợp lưu (30 VN30 + Mã tự thêm)',
+    purpose: 'Chấm điểm thang 100 đủ 30 mã VN30 + 10 mã Midcap theo 4 trụ cột (Vĩ mô · Ngành · BCTC · Kỹ thuật + Tin tức).',
     howToUse:
-      'Lọc theo ngành/điểm số, bấm vào từng mã để xem vùng Pivot, điểm cắt lỗ tham chiếu, cờ rủi ro; dùng Trợ lý AI Sàng lọc để chọn chiến lược Sóng ngành / Tăng trưởng / Phòng thủ.',
+      'Bấm "+ Thêm mã vào Bộ lọc" để nạp thêm bất kỳ mã CP nào trên HOSE/HNX/UPCoM (hoặc nạp nhanh toàn bộ mã từ Tài sản & Watchlist) — hệ thống tự tải lịch sử 120 phiên, P/E, P/B, ROE và chấm điểm ngay. Bấm vào từng dòng để xem vùng Pivot/Cắt lỗ, tùy chỉnh trọng số hoặc dùng AI Gợi ý mã CP.',
   },
   {
-    tab: 'portfolio',
-    order: '07',
-    title: 'Danh mục, Margin & Nhật ký lệnh',
-    purpose: 'Kiểm soát rủi ro tài khoản chứng khoán (phí, thuế bán 0.1%, lãi margin, T+2.5, Call Margin).',
+    tab: 'fundamental',
+    zone: 'Tin tức & Thị trường',
+    order: '06',
+    title: 'Cơ bản chuẩn VAS & Lịch sự kiện',
+    purpose: 'Soi chất lượng lợi nhuận, dòng tiền doanh nghiệp theo chuẩn VAS và theo dõi lịch cổ tức/phát hành.',
     howToUse:
-      'Nhập các vị thế đang nắm giữ và thông số NAV/Margin. Hệ thống tự tính tỷ lệ ký quỹ Rtt, khoảng cách tới mức Call Margin/Force Sell và lưu nhật ký bài học sau mỗi lệnh.',
+      'Kiểm tra tỷ lệ CFO/LNST, tăng trưởng doanh thu/lợi nhuận, định giá P/E–P/B (hoặc NIM, CASA, LLR với Ngân hàng) và lịch GDKHQ, cổ tức, giao dịch nội bộ.',
   },
   {
     tab: 'wealth',
-    order: '08',
-    title: 'Tổng Tài sản Đa sàn & Phản biện AI',
-    purpose: 'Gom toàn bộ tài sản tại VPS, SSI, ZaloPay, TCBS và Vàng vật chất (SJC/PNJ 9999) vào một màn hình.',
+    zone: 'Quản lý Tài sản',
+    order: '07',
+    title: 'Tổng Tài sản Đa sàn, Bán trừ tồn & AI Kịch bản',
+    purpose: 'Gom toàn bộ cổ phiếu (VPS, SSI, TCBS...), chứng chỉ quỹ Fmarket (ZaloPay), Vàng vật chất và Tiền mặt vào một bảng chuẩn xác.',
     howToUse:
-      'Nhập tay (gõ mã CP tự lấy tên & giá hiện tại) hoặc tải file Excel mẫu rồi Import hàng loạt. Hệ thống tự cập nhật giá cổ phiếu, 73 quỹ mở Fmarket, giá vàng và có AI Phản biện rủi ro danh mục.',
+      'Tab 1 (Tổng hợp Tài sản Hiện có) tự gộp các đợt mua theo Giá TB bình quân gia quyền. Bấm "+ Thêm đợt mua" hoặc "Ghi nhận bán" (chọn nhanh 25%/50%/75%/100%) để hệ thống tự trừ khối lượng và tính Lãi/Lỗ đã chốt. Tab 2 (Nhật ký Ghi chép) lưu mọi giao dịch Mua/Bán để đối chiếu, sửa/xóa. Hỗ trợ Import Excel thông minh (tự phân biệt Tổng giá vốn hay Đơn giá) và AI lập kịch bản thu mua / chốt lời / cắt lỗ chi tiết từng mã.',
+  },
+  {
+    tab: 'portfolio',
+    zone: 'Quản lý Tài sản',
+    order: '08',
+    title: 'Danh mục, Margin & Nhật ký lệnh',
+    purpose: 'Kiểm soát sức mua Margin, phí/thuế bán 0,1%, lãi vay margin, lịch hàng về T+2.5 và ngưỡng Call Margin.',
+    howToUse:
+      'Nhập các vị thế đang giao dịch cùng thông số NAV/Margin để theo dõi tỷ lệ ký quỹ Rtt, khoảng cách tới Call Margin/Force Sell và rút bài học sau mỗi lệnh đóng.',
+  },
+  {
+    tab: 'ai-access',
+    zone: 'Quản trị & Hệ thống',
+    order: '09',
+    title: 'Quản trị Quyền & Hạn mức sử dụng AI',
+    purpose: 'Kiểm soát quyền truy cập các tính năng phân tích AI và định mức lượt gọi AI mỗi ngày theo từng tài khoản.',
+    howToUse:
+      'Tài khoản mới có thể gửi yêu cầu cấp quyền AI kèm lý do ngay tại đây và xem số lượt còn lại trong ngày. Tài khoản quản trị chính (thongbao.khaithue@gmail.com) duyệt/từ chối yêu cầu, bật/tắt quyền và điều chỉnh hạn mức ngày cho từng người dùng.',
   },
 ];
 
@@ -226,9 +244,12 @@ export function UserGuideTelegramView({
     const topStocks = [...scoredStocks]
       .sort((a, b) => b.totalScore - a.totalScore)
       .slice(0, 5);
-    const totalWealthCost = assets.reduce(
-      (sum, a) => sum + (Number(a.quantity) || 0) * (Number(a.avgBuyPrice) || 0),
-      0
+    const totalWealthCost = Math.max(
+      0,
+      assets.reduce((sum, a) => {
+        const amount = (Number(a.quantity) || 0) * (Number(a.avgBuyPrice) || 0);
+        return a.transactionType === 'SELL' ? sum - amount : sum + amount;
+      }, 0)
     );
 
     const lines: string[] = [
@@ -440,11 +461,11 @@ export function UserGuideTelegramView({
           </p>
         </div>
 
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80 self-start md:self-auto">
+        <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-lg bg-slate-200/70 dark:bg-slate-800/80 w-full sm:w-auto">
           <button
             type="button"
             onClick={() => setSubTab('usage')}
-            className={`px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
               subTab === 'usage'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -456,7 +477,7 @@ export function UserGuideTelegramView({
           <button
             type="button"
             onClick={() => setSubTab('telegram')}
-            className={`px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+            className={`px-3.5 py-2 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
               subTab === 'telegram'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -540,12 +561,12 @@ export function UserGuideTelegramView({
 
           {/* 2. Module-by-Module Guide Table */}
           <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+            <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800">
               <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                2. Hướng dẫn thao tác từng phân hệ
+                2. Hướng dẫn thao tác từng phân hệ (3 Khu vực chính)
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Bấm vào nút mở nhanh ở cột bên phải để đi thẳng tới phân hệ tương ứng.
+                Menu được chia rõ thành 3 nhóm: Tin tức &amp; Thị trường, Quản lý Tài sản, và Quản trị &amp; Hệ thống. Bấm nút mở nhanh để đi thẳng tới phân hệ tương ứng.
               </p>
             </div>
 
@@ -553,21 +574,24 @@ export function UserGuideTelegramView({
               {MODULE_GUIDES.map((item) => (
                 <div
                   key={item.tab}
-                  className="px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
+                  className="px-4 sm:px-5 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
                 >
                   <div className="space-y-1 max-w-4xl">
-                    <div className="flex items-baseline gap-2.5">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span className="font-mono tabular-nums text-xs text-slate-400 dark:text-slate-500">
                         {item.order}.
                       </span>
                       <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                         {item.title}
                       </h3>
+                      <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                        · {item.zone}
+                      </span>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 pl-6">
+                    <p className="text-xs text-slate-500 dark:text-slate-400 pl-0 sm:pl-6">
                       {item.purpose}
                     </p>
-                    <p className="text-xs text-slate-700 dark:text-slate-300 pl-6 leading-relaxed">
+                    <p className="text-xs text-slate-700 dark:text-slate-300 pl-0 sm:pl-6 leading-relaxed">
                       <span className="font-medium text-slate-900 dark:text-slate-100">Cách dùng: </span>
                       {item.howToUse}
                     </p>
@@ -576,7 +600,7 @@ export function UserGuideTelegramView({
                   <button
                     type="button"
                     onClick={() => onNavigate(item.tab)}
-                    className="ml-6 lg:ml-0 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start lg:self-center transition-colors"
+                    className="sm:ml-6 lg:ml-0 px-3.5 py-2 sm:py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 self-start lg:self-center transition-colors"
                   >
                     Mở phân hệ
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -587,22 +611,22 @@ export function UserGuideTelegramView({
           </section>
 
           {/* 3. Appearance, Cloud Sync & Mobile PWA Tips */}
-          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4">
+          <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 space-y-4">
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              3. Mẹo tùy chỉnh Giao diện, Đồng bộ đám mây &amp; Cài trên điện thoại
+              3. Tùy chỉnh Giao diện, Đồng bộ đám mây &amp; Trải nghiệm trên Điện thoại
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
               <div className="space-y-2">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Tùy chỉnh Giao diện cá nhân
+                  Tùy chỉnh Giao diện &amp; Font chữ
                 </h3>
                 <p>
-                  Bấm nút <strong>Giao diện</strong> ở góc trên bên phải thanh tiêu đề để đổi Sáng/Tối/Hệ thống, chọn 4 màu nhấn, tăng giảm cỡ chữ (92%–115%), chọn mật độ bảng dữ liệu và bật chế độ toàn màn hình.
+                  Bấm biểu tượng <strong>Giao diện</strong> ở góc trên bên phải để đổi Sáng/Tối/Hệ thống, chọn 4 màu nhấn, đổi 4 bộ font chữ (Public Sans, Be Vietnam Pro, Manrope, Source Serif 4), tăng giảm cỡ chữ (92%–115%) và mật độ bảng. Thiết lập tự đồng bộ theo tài khoản Google.
                 </p>
                 <button
                   type="button"
                   onClick={onOpenAppearance}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
+                  className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors"
                 >
                   <SlidersHorizontal className="w-3.5 h-3.5" />
                   Mở bảng chỉnh Giao diện ngay
@@ -611,19 +635,19 @@ export function UserGuideTelegramView({
 
               <div className="space-y-2 md:border-l md:border-slate-200 md:dark:border-slate-800 md:pl-6">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Đồng bộ tài khoản Google &amp; Import Excel
+                  Đồng bộ Google, Import Excel &amp; Đối chiếu
                 </h3>
                 <p>
-                  Bấm <strong>Đăng nhập Google</strong> ở góc phải để lưu riêng tư Danh mục, Margin, Watchlist và Tổng Tài sản lên Cloud Firestore (dùng chung giữa máy tính và điện thoại). Ở tab <strong>Tổng Tài sản &amp; AI</strong>, bạn có thể tải file Excel mẫu (.xlsx), điền danh mục rồi nạp hàng loạt trong 1 giây.
+                  Đăng nhập Google để đồng bộ riêng tư Danh mục, Margin, Watchlist và Tổng Tài sản trên Cloud Firestore giữa máy tính và điện thoại. Tại <strong>Tổng Tài sản &amp; AI</strong>, bạn có thể nhập file Excel danh mục (tự động nhận diện cột Tổng giá vốn hay Đơn giá), ghi nhận lệnh Bán tự trừ tồn và kiểm tra lại trong tab <strong>Nhật ký Ghi chép</strong>.
                 </p>
               </div>
 
               <div className="space-y-2 md:border-l md:border-slate-200 md:dark:border-slate-800 md:pl-6">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Cài như ứng dụng (PWA) &amp; Nhận tin Telegram
+                  Sử dụng trên Điện thoại &amp; Cài ứng dụng (PWA)
                 </h3>
                 <p>
-                  Bấm nút <strong>Cài ứng dụng</strong> trên thanh tiêu đề (hoặc Chia sẻ → Thêm vào Màn hình chính trên iPhone Safari) để mở toàn màn hình như app di động. Chuyển sang tab <strong>Kết nối Telegram Bot</strong> để nhận bản tin thị trường trực tiếp trên Telegram.
+                  Trên điện thoại, thanh điều hướng cố định ở cạnh dưới giúp chuyển nhanh bằng một tay giữa <strong>Tổng quan · Tin tức · Bộ lọc · Tài sản · Menu</strong>; bảng cổ phiếu và tài sản tự chuyển sang dạng thẻ gọn gàng. Bấm <strong>Cài ứng dụng</strong> (hoặc Chia sẻ → Thêm vào Màn hình chính trên Safari) để mở toàn màn hình như app di động.
                 </p>
               </div>
             </div>

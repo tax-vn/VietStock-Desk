@@ -22,6 +22,7 @@ const TRACKED_SECTORS = [
   'Chứng khoán',
   'Thép & Vật liệu',
   'Bán lẻ & Tiêu dùng',
+  'Công nghệ & Viễn thông',
   'Xuất khẩu',
   'Đầu tư công',
   'Dầu khí & Hàng không',
@@ -31,23 +32,26 @@ const TRACKED_SECTORS = [
 const SECTOR_KEYWORDS: Record<string, string[]> = {
   'Ngân hàng': [
     'ngân hàng', 'tín dụng', 'lãi suất', 'nim', 'casa', 'nợ xấu', 'nhnn', 'ngân hàng nhà nước',
-    'vietcombank', 'vietinbank', 'bidv', 'techcombank', 'mbbank', 'vpbank', 'sacombank', 'hdbank', 'acb', 'lpbank', 'tpbank', 'shb',
+    'vietcombank', 'vietinbank', 'bidv', 'techcombank', 'mbbank', 'vpbank', 'sacombank', 'hdbank', 'acb', 'lpbank', 'tpbank', 'shb', 'seabank', 'vib',
   ],
   'Chứng khoán': [
     'chứng khoán', 'vn-index', 'vnindex', 'hose', 'hnx', 'krx', 'nâng hạng', 'ftse', 'msci', 'margin', 'thanh khoản',
-    'khối ngoại', 'tự doanh', 'môi giới', 'ssi', 'vndirect', 'hsc', 'vcsc', 'mbs', 'fts', 'vix',
+    'khối ngoại', 'tự doanh', 'môi giới', 'ssi', 'tcbs', 'tcx', 'vndirect', 'hsc', 'vcsc', 'mbs', 'fts', 'vix',
   ],
   'Thép & Vật liệu': [
-    'thép', 'hòa phát', 'hoa phat', 'hrc', 'tôn mạ', 'nam kim', 'hoa sen', 'quặng sắt', 'chống bán phá giá', 'xi măng', 'vật liệu xây dựng', 'dung quất',
+    'thép', 'hòa phát', 'hoa phat', 'hrc', 'tôn mạ', 'nam kim', 'hoa sen', 'quặng sắt', 'chống bán phá giá', 'xi măng', 'vật liệu xây dựng', 'dung quất', 'cao su việt nam', 'gvr',
   ],
   'Bán lẻ & Tiêu dùng': [
-    'bán lẻ', 'tiêu dùng', 'thế giới di động', 'bách hóa xanh', 'fpt retail', 'long châu', 'pnj', 'masan', 'vinamilk', 'sabeco', 'sức mua', 'chăn nuôi', 'giá heo',
+    'bán lẻ', 'tiêu dùng', 'thế giới di động', 'bách hóa xanh', 'fpt retail', 'long châu', 'pnj', 'masan', 'masan consumer', 'vinamilk', 'sabeco', 'vincom retail', 'vinpearl', 'sức mua', 'chăn nuôi', 'giá heo',
+  ],
+  'Công nghệ & Viễn thông': [
+    'công nghệ', 'viễn thông', 'phần mềm', 'bán dẫn', 'trí tuệ nhân tạo', 'ai factory', 'chuyển đổi số', 'fpt', 'cmg', 'elc', 'ctr', 'viettel',
   ],
   'Xuất khẩu': [
     'xuất khẩu', 'thủy sản', 'cá tra', 'tôm', 'dệt may', 'gỗ', 'vĩnh hoàn', 'cảng biển', 'vận tải biển', 'logistics', 'giá cước', 'kim ngạch', 'gemadept', 'hải an',
   ],
   'Đầu tư công': [
-    'đầu tư công', 'hạ tầng', 'cao tốc', 'sân bay', 'long thành', 'xây lắp', 'trúng thầu', 'coteccons', 'vinaconex', 'đèo cả', 'giải ngân vốn', 'đường sắt', 'fpt', 'công nghệ', 'bán dẫn',
+    'đầu tư công', 'hạ tầng', 'cao tốc', 'sân bay', 'long thành', 'xây lắp', 'trúng thầu', 'coteccons', 'vinaconex', 'đèo cả', 'giải ngân vốn', 'đường sắt',
   ],
   'Dầu khí & Hàng không': [
     'dầu khí', 'giá dầu', 'brent', 'lô b', 'ô môn', 'lọc dầu', 'bình sơn', 'petrolimex', 'pv gas', 'hàng không', 'vietnam airlines', 'vietjet', 'acv', 'sân bay', 'khách quốc tế',
@@ -58,10 +62,15 @@ const SECTOR_KEYWORDS: Record<string, string[]> = {
 };
 
 const TRACKED_TICKER_SET = new Set([
-  'MBB', 'SSI', 'HPG', 'CTG', 'MWG', 'MBS', 'FTS', 'TCB', 'ACB', 'VHC', 'CTD', 'PVS', 'ACV', 'NKG', 'KDH', 'DXG', 'PDR',
-  'VCB', 'BID', 'VPB', 'STB', 'HDB', 'LPB', 'SHB', 'TPB', 'VIB', 'VCI', 'HCM', 'VND', 'SHS', 'VIX', 'HSG', 'FPT', 'FRT',
-  'DGW', 'PNJ', 'MSN', 'VNM', 'SAB', 'DBC', 'ANV', 'TNG', 'GMD', 'HAH', 'HHV', 'VCG', 'LCG', 'PC1', 'PVD', 'BSR', 'GAS',
-  'PLX', 'PVT', 'HVN', 'VJC', 'VHM', 'VIC', 'NLG', 'DIG', 'NVL', 'SZC', 'KBC', 'IDC',
+  // Full 30 official HOSE VN30 constituents
+  'ACB', 'BID', 'BSR', 'CTG', 'FPT', 'GAS', 'GVR', 'HDB', 'HPG', 'LPB',
+  'MBB', 'MCH', 'MSN', 'MWG', 'SAB', 'SHB', 'SSB', 'SSI', 'STB', 'TCB',
+  'TCX', 'VCB', 'VHM', 'VIB', 'VIC', 'VJC', 'VNM', 'VPB', 'VPL', 'VRE',
+  // Built-in Midcap & popular liquid tickers
+  'MBS', 'FTS', 'VHC', 'CTD', 'PVS', 'ACV', 'NKG', 'KDH', 'DXG', 'PDR',
+  'TPB', 'VCI', 'HCM', 'VND', 'SHS', 'VIX', 'HSG', 'FRT', 'DGW', 'PNJ',
+  'DBC', 'ANV', 'TNG', 'GMD', 'HAH', 'HHV', 'VCG', 'LCG', 'PC1', 'PVD',
+  'PLX', 'PVT', 'HVN', 'NLG', 'DIG', 'NVL', 'SZC', 'KBC', 'IDC',
 ]);
 
 const TICKER_COMPANY_ALIASES: Record<string, string> = {
@@ -83,11 +92,17 @@ const TICKER_COMPANY_ALIASES: Record<string, string> = {
   'phát đạt': 'PDR',
   'vinhomes': 'VHM',
   'vingroup': 'VIC',
+  'vincom retail': 'VRE',
+  'vinpearl': 'VPL',
   'vietnam airlines': 'HVN',
   'vietjet': 'VJC',
   'novaland': 'NVL',
   'vinamilk': 'VNM',
+  'masan consumer': 'MCH',
+  'hàng tiêu dùng masan': 'MCH',
   'masan': 'MSN',
+  'sabeco': 'SAB',
+  'cao su việt nam': 'GVR',
   'fpt retail': 'FRT',
   'long châu': 'FRT',
   'lọc hóa dầu bình sơn': 'BSR',
@@ -98,6 +113,9 @@ const TICKER_COMPANY_ALIASES: Record<string, string> = {
   'vpbank': 'VPB',
   'hdbank': 'HDB',
   'lpbank': 'LPB',
+  'seabank': 'SSB',
+  'tcbs': 'TCX',
+  'chứng khoán kỹ thương': 'TCX',
   'bidv': 'BID',
 };
 

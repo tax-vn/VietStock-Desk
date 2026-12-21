@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CURRENT_TRADING_DATE,
   MACRO_INDICATORS,
@@ -8,6 +8,7 @@ import {
   VN_STOCK_UNIVERSE,
 } from '../data/vnMarketData';
 import type {
+  Exchange,
   MacroIndicator,
   MarketRegime,
   SectorRsRecord,
@@ -75,12 +76,87 @@ export interface CustomTickerQuote {
   price: number;
   refPrice: number;
   changePct: number;
+  avgVal20dBil?: number;
   aboveMa20: boolean;
   aboveMa50: boolean;
+  rs3M?: number;
+  basePattern?: string;
+  technicalScoreRaw?: number;
   pivotPrice: number;
   stopLossRef: number;
   volRatio20d: number;
   lastDate: string;
+  pe?: number;
+  pb?: number;
+  roe?: number;
+}
+
+export interface CustomScreenerEntry {
+  ticker: string;
+  sector: string;
+}
+
+const CUSTOM_SCREENER_STORAGE_KEY = 'vsd_custom_screener_v1';
+const BUILT_IN_TICKER_SET = new Set(VN_STOCK_UNIVERSE.map((s) => s.ticker));
+
+function loadCustomScreenerEntries(): CustomScreenerEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_SCREENER_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x) => x && typeof x.ticker === 'string' && /^[A-Z0-9]{2,10}$/.test(x.ticker))
+      .map((x) => ({
+        ticker: String(x.ticker).toUpperCase(),
+        sector: typeof x.sector === 'string' && x.sector.trim() ? x.sector.trim() : 'Cổ phiếu tự thêm',
+      }))
+      .slice(0, 25);
+  } catch {
+    return [];
+  }
+}
+
+function normalizeExchange(raw?: string): Exchange {
+  const up = (raw || 'HOSE').toUpperCase();
+  if (up.includes('HNX')) return 'HNX';
+  if (up.includes('UPCOM')) return 'UPCoM';
+  return 'HOSE';
+}
+
+function inferSectorFromName(name: string): string {
+  const lower = name.toLowerCase();
+  if (lower.includes('ngân hàng') || lower.includes('bank')) return 'Ngân hàng';
+  if (lower.includes('chứng khoán') || lower.includes('securities')) return 'Chứng khoán';
+  if (lower.includes('bất động sản') || lower.includes('nhà') || lower.includes('khu công nghiệp') || lower.includes('đô thị'))
+    return 'Bất động sản';
+  if (lower.includes('thép') || lower.includes('tôn') || lower.includes('vật liệu')) return 'Thép & Vật liệu';
+  if (lower.includes('công nghệ') || lower.includes('viễn thông') || lower.includes('phần mềm')) return 'Công nghệ & Viễn thông';
+  if (lower.includes('xây dựng') || lower.includes('hạ tầng') || lower.includes('đầu tư')) return 'Đầu tư công';
+  if (lower.includes('thủy sản') || lower.includes('dệt may') || lower.includes('xuất nhập khẩu')) return 'Xuất khẩu';
+  if (lower.includes('bán lẻ') || lower.includes('thực phẩm') || lower.includes('sữa') || lower.includes('tiêu dùng'))
+    return 'Bán lẻ & Tiêu dùng';
+  return 'Cổ phiếu tự thêm';
+}
+
+function estimateFundamentalScore(pe?: number, pb?: number, roe?: number): number {
+  let score = 62;
+  if (typeof roe === 'number' && roe > 0) {
+    if (roe >= 18) score += 16;
+    else if (roe >= 12) score += 10;
+    else if (roe < 6) score -= 12;
+  }
+  if (typeof pe === 'number' && pe > 0) {
+    if (pe <= 12) score += 10;
+    else if (pe <= 18) score += 5;
+    else if (pe > 30) score -= 10;
+  }
+  if (typeof pb === 'number' && pb > 0) {
+    if (pb <= 1.5) score += 6;
+    else if (pb > 4) score -= 6;
+  }
+  return Math.max(25, Math.min(92, Math.round(score)));
 }
 
 interface LiveApiResponse {
@@ -117,11 +193,17 @@ export interface LiveMarketState {
   hasLiveFundamentals: boolean;
   sectorRankings: SectorRsRecord[];
   stockUniverse: StockRecord[];
+  customScreenerEntries: CustomScreenerEntry[];
   customPrices: Record<string, number>;
   customQuotes: Record<string, CustomTickerQuote>;
   refreshLive: (force?: boolean) => Promise<void>;
   fetchCustomQuote: (ticker: string) => Promise<number | null>;
   syncExtraTickers: (tickers: string[]) => Promise<void>;
+  addCustomScreenerTicker: (
+    ticker: string,
+    preferredSector?: string
+  ) => Promise<{ ok: boolean; message: string; ticker?: string }>;
+  removeCustomScreenerTicker: (ticker: string) => void;
 }
 
 const AUTO_REFRESH_MS = 3 * 60 * 1000;
@@ -146,7 +228,10 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
   const [hasLiveForeignFlow, setHasLiveForeignFlow] = useState(false);
   const [hasLiveFundamentals, setHasLiveFundamentals] = useState(false);
   const [sectorRankings, setSectorRankings] = useState<SectorRsRecord[]>(SECTOR_RS_RANKINGS);
-  const [stockUniverse, setStockUniverse] = useState<StockRecord[]>(VN_STOCK_UNIVERSE);
+  const [baseStockUniverse, setBaseStockUniverse] = useState<StockRecord[]>(VN_STOCK_UNIVERSE);
+  const [customScreenerEntries, setCustomScreenerEntries] = useState<CustomScreenerEntry[]>(() =>
+    loadCustomScreenerEntries()
+  );
   const [customPrices, setCustomPrices] = useState<Record<string, number>>({});
   const [customQuotes, setCustomQuotes] = useState<Record<string, CustomTickerQuote>>({});
   const [hasAppliedInitialRegime, setHasAppliedInitialRegime] = useState(false);
@@ -252,7 +337,7 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
             bank: nextBank,
           };
         });
-        setStockUniverse(mergedStocks);
+        setBaseStockUniverse(mergedStocks);
         setHasLiveFundamentals(fundPatchCount > 0);
       }
 
@@ -340,7 +425,7 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
           .map((t) => t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10))
           .filter((t) => t.length >= 2)
       )
-    ).slice(0, 15);
+    ).slice(0, 25);
     if (cleanList.length === 0) return;
 
     try {
@@ -362,6 +447,190 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
       // Non-blocking background sync
     }
   }, []);
+
+  const persistCustomEntries = useCallback((next: CustomScreenerEntry[]) => {
+    try {
+      window.localStorage.setItem(CUSTOM_SCREENER_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, []);
+
+  const addCustomScreenerTicker = useCallback(
+    async (
+      rawTicker: string,
+      preferredSector?: string
+    ): Promise<{ ok: boolean; message: string; ticker?: string }> => {
+      const clean = rawTicker.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 10);
+      if (clean.length < 2) {
+        return { ok: false, message: 'Vui lòng nhập mã cổ phiếu hợp lệ (VD: BID, NLG, DXG, DGC).' };
+      }
+      if (BUILT_IN_TICKER_SET.has(clean)) {
+        return {
+          ok: true,
+          ticker: clean,
+          message: `Mã ${clean} đã có sẵn trong danh sách Bộ lọc & Chấm điểm.`,
+        };
+      }
+
+      try {
+        const res = await fetch(`/api/market/quotes?tickers=${encodeURIComponent(clean)}`);
+        if (!res.ok) {
+          return { ok: false, message: `Không kết nối được nguồn giá trực tuyến cho mã ${clean}.` };
+        }
+        const data = (await res.json()) as { quotes?: Record<string, CustomTickerQuote> };
+        const q = data.quotes?.[clean];
+        if (!q || q.price <= 0) {
+          return {
+            ok: false,
+            message: `Không tìm thấy dữ liệu khớp lệnh cho mã ${clean} trên HOSE/HNX/UPCoM.`,
+          };
+        }
+
+        setCustomQuotes((prev) => ({ ...prev, [clean]: q }));
+        setCustomPrices((prev) => ({ ...prev, [clean]: q.price }));
+
+        const resolvedSector =
+          preferredSector && preferredSector !== 'AUTO'
+            ? preferredSector
+            : inferSectorFromName(q.name || clean);
+
+        setCustomScreenerEntries((prev) => {
+          const exists = prev.some((e) => e.ticker === clean);
+          const next = exists
+            ? prev.map((e) => (e.ticker === clean ? { ticker: clean, sector: resolvedSector } : e))
+            : [{ ticker: clean, sector: resolvedSector }, ...prev].slice(0, 25);
+          persistCustomEntries(next);
+          return next;
+        });
+
+        return {
+          ok: true,
+          ticker: clean,
+          message: `Đã thêm ${clean} (${q.exchange} · ${q.price.toLocaleString('vi-VN')} đ) vào Bộ lọc & Chấm điểm.`,
+        };
+      } catch {
+        return { ok: false, message: 'Lỗi kết nối khi tra cứu mã cổ phiếu. Vui lòng thử lại.' };
+      }
+    },
+    [persistCustomEntries]
+  );
+
+  const removeCustomScreenerTicker = useCallback(
+    (ticker: string) => {
+      const clean = ticker.toUpperCase().trim();
+      setCustomScreenerEntries((prev) => {
+        const next = prev.filter((e) => e.ticker !== clean);
+        persistCustomEntries(next);
+        return next;
+      });
+    },
+    [persistCustomEntries]
+  );
+
+  // Sync live quotes for all saved custom screener entries on mount and refresh
+  const customScreenerKey = useMemo(
+    () => customScreenerEntries.map((e) => e.ticker).sort().join(','),
+    [customScreenerEntries]
+  );
+
+  useEffect(() => {
+    if (!customScreenerKey) return;
+    void syncExtraTickers(customScreenerKey.split(','));
+  }, [customScreenerKey, syncExtraTickers]);
+
+  // Merge built-in 17 universe + custom-added screener tickers into a unified StockRecord[]
+  const stockUniverse = useMemo<StockRecord[]>(() => {
+    if (customScreenerEntries.length === 0) return baseStockUniverse;
+    const existingSet = new Set(baseStockUniverse.map((s) => s.ticker));
+    const sectorScoreMap = new Map(sectorRankings.map((s) => [s.sector, s.rs3M]));
+
+    const synthesized: StockRecord[] = [];
+    for (const entry of customScreenerEntries) {
+      if (existingSet.has(entry.ticker)) continue;
+      const q = customQuotes[entry.ticker];
+      if (!q || q.price <= 0) continue;
+
+      const sector =
+        entry.sector && entry.sector !== 'Cổ phiếu tự thêm'
+          ? entry.sector
+          : inferSectorFromName(q.name || entry.ticker);
+      const isBank = sector === 'Ngân hàng';
+      const sectorScoreRaw = sectorScoreMap.get(sector) ?? 64;
+      const fundamentalScoreRaw = estimateFundamentalScore(q.pe, q.pb, q.roe);
+      const technicalScoreRaw = q.technicalScoreRaw ?? (q.aboveMa20 && q.aboveMa50 ? 72 : 48);
+      const riskFlags: string[] = [];
+      if (!q.aboveMa50 && q.changePct <= -2.5) {
+        riskFlags.push(
+          `Đang suy yếu dưới MA50 (${q.changePct.toFixed(2)}%, Vol ${q.volRatio20d}x TB20)`
+        );
+      }
+
+      synthesized.push({
+        ticker: q.ticker,
+        name: q.name || q.ticker,
+        exchange: normalizeExchange(q.exchange),
+        group: 'MIDCAP',
+        sector,
+        fundamentalType: isBank ? 'BANK' : 'NON_FINANCIAL',
+        price: q.price,
+        refPrice: q.refPrice || q.price,
+        changePct: q.changePct,
+        avgVal20dBil: q.avgVal20dBil ?? 10,
+        volRatio20d: q.volRatio20d,
+        aboveMa20: q.aboveMa20,
+        aboveMa50: q.aboveMa50,
+        rs3M: q.rs3M ?? 65,
+        basePattern: q.basePattern || (q.aboveMa20 ? 'Tích lũy trên MA20' : 'Tích lũy dưới đường MA20'),
+        pivotPrice: q.pivotPrice || q.price,
+        stopLossRef: q.stopLossRef || Math.round(q.price * 0.93),
+        foreignNet5dBil: 0,
+        propNet5dBil: 0,
+        marginRatio: normalizeExchange(q.exchange) === 'UPCoM' ? 0 : 40,
+        riskFlags,
+        sectorScoreRaw,
+        fundamentalScoreRaw,
+        technicalScoreRaw,
+        isCustom: true,
+        ...(isBank
+          ? {
+              bank: {
+                creditGrowthYoY: 14,
+                npatGrowthYoY: 15,
+                nim: 3.4,
+                nimDelta: 0,
+                casa: 22,
+                casaDelta: 0,
+                nplRatio: 1.6,
+                llrRatio: 95,
+                roe: q.roe ?? 17.5,
+                pb: q.pb ?? 1.4,
+                pb5yAvg: 1.6,
+                quarterlyNpat: [],
+              },
+            }
+          : {
+              nonFinancial: {
+                revGrowthYoY: 10,
+                npatGrowthYoY: 12,
+                grossMargin: 18,
+                grossMarginDelta: 0,
+                roe: q.roe ?? 14,
+                pe: q.pe ?? 13.5,
+                pb: q.pb ?? 1.6,
+                debtToEquity: 0.8,
+                cfoToNpat: 1.0,
+                inventoryYoY: 5,
+                receivablesYoY: 5,
+                customerAdvancesYoY: 5,
+                quarterlyNpat: [],
+              },
+            }),
+      });
+    }
+
+    return [...baseStockUniverse, ...synthesized];
+  }, [baseStockUniverse, customScreenerEntries, customQuotes, sectorRankings]);
 
   useEffect(() => {
     void refreshLive(false);
@@ -388,10 +657,13 @@ export function useLiveMarketData(onAutoRegime?: (r: MarketRegime) => void): Liv
     hasLiveFundamentals,
     sectorRankings,
     stockUniverse,
+    customScreenerEntries,
     customPrices,
     customQuotes,
     refreshLive,
     fetchCustomQuote,
     syncExtraTickers,
+    addCustomScreenerTicker,
+    removeCustomScreenerTicker,
   };
 }

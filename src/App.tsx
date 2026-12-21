@@ -568,14 +568,14 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Top Header Bar: 3 balanced zones (Breadcrumb + Zone Switcher + Actions) */}
-        <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8">
-          <div className={`${containerMaxWidth} mx-auto h-full flex items-center justify-between gap-6`}>
+        <header className="sticky top-0 z-30 h-14 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 px-3 sm:px-6 lg:px-8">
+          <div className={`${containerMaxWidth} mx-auto h-full flex items-center justify-between gap-2 sm:gap-6`}>
             {/* Zone 1: Sidebar Toggle + Contextual 2-level Breadcrumb */}
-            <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="lg:hidden p-2 -ml-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0"
                 aria-label="Mở menu điều hướng"
               >
                 <Menu className="w-5 h-5" />
@@ -611,7 +611,10 @@ export default function App() {
                 <span className="hidden sm:inline text-slate-300 dark:text-slate-600" aria-hidden="true">
                   /
                 </span>
-                <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                <span className="sm:hidden font-semibold text-sm text-slate-900 dark:text-slate-100 truncate">
+                  {currentNav.label}
+                </span>
+                <span className="hidden sm:inline font-medium text-slate-900 dark:text-slate-100 truncate">
                   {currentNav.breadcrumb}
                 </span>
               </div>
@@ -663,7 +666,8 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void desk.logout()}
-                  className="px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  aria-label="Đăng xuất"
+                  className="px-2.5 sm:px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">Đăng xuất</span>
@@ -672,10 +676,11 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => void desk.login()}
-                  className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)] hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                  className="px-2.5 sm:px-3.5 py-2 text-xs font-medium rounded-lg bg-[var(--vsd-accent)] text-[var(--vsd-accent-fg)] hover:opacity-90 transition-opacity inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5" />
-                  <span>Đăng nhập Google</span>
+                  <span className="sm:hidden">Đăng nhập</span>
+                  <span className="hidden sm:inline">Đăng nhập Google</span>
                 </button>
               )}
             </div>
@@ -702,7 +707,7 @@ export default function App() {
         )}
 
         {/* Active Module Viewport */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-6 lg:py-7">
+        <main className="flex-1 px-3 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-7">
           <div className={`${containerMaxWidth} mx-auto`}>
             {activeTab === 'overview' && (
               <OverviewDesk
@@ -793,6 +798,15 @@ export default function App() {
                 onRemoveWatchlist={desk.removeWatchlist}
                 onSyncExtraTickers={liveMarket.syncExtraTickers}
                 onQuickAddPosition={handleQuickAddPosition}
+                portfolioAssetTickers={[
+                  ...desk.assets
+                    .filter((a) => a.assetClass === 'STOCK')
+                    .map((a) => a.code),
+                  ...desk.positions.map((p) => p.ticker),
+                  ...desk.watchlist.map((w) => w.ticker),
+                ]}
+                onAddCustomTicker={liveMarket.addCustomScreenerTicker}
+                onRemoveCustomTicker={liveMarket.removeCustomScreenerTicker}
               />
             )}
 
@@ -867,8 +881,8 @@ export default function App() {
           </div>
         </main>
 
-        {/* Quiet Institutional Disclaimer Footer */}
-        <footer className="border-t border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 py-4 text-xs text-slate-500 dark:text-slate-400">
+        {/* Quiet Institutional Disclaimer Footer (clears mobile bottom bar on < lg) */}
+        <footer className="border-t border-slate-200 dark:border-slate-800 px-3 sm:px-6 lg:px-8 pt-4 pb-20 lg:pb-4 text-xs text-slate-500 dark:text-slate-400">
           <div
             className={`${containerMaxWidth} mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-2`}
           >
@@ -881,6 +895,67 @@ export default function App() {
           </div>
         </footer>
       </div>
+
+      {/* Fixed Mobile Bottom Navigation Bar (< lg) */}
+      <nav
+        aria-label="Điều hướng nhanh trên điện thoại"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur"
+      >
+        <div className="grid grid-cols-5">
+          {(
+            [
+              { id: 'overview', label: 'Tổng quan', icon: LayoutDashboard },
+              { id: 'news', label: 'Tin tức', icon: Newspaper },
+              { id: 'screener', label: 'Bộ lọc', icon: Filter },
+              { id: 'wealth', label: 'Tài sản', icon: Wallet },
+            ] as const
+          ).map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateToTab(item.id)}
+                className={`relative min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+                  active
+                    ? 'text-[var(--vsd-accent)] font-semibold'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-[var(--vsd-accent)]"
+                  />
+                )}
+                <Icon className="w-5 h-5" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen(true)}
+            className={`relative min-h-[56px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-medium transition-colors ${
+              !['overview', 'news', 'screener', 'wealth'].includes(activeTab)
+                ? 'text-[var(--vsd-accent)] font-semibold'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {!['overview', 'news', 'screener', 'wealth'].includes(activeTab) && (
+              <span
+                aria-hidden="true"
+                className="absolute top-0 left-3 right-3 h-0.5 rounded-full bg-[var(--vsd-accent)]"
+              />
+            )}
+            <Menu className="w-5 h-5" />
+            <span>Menu</span>
+          </button>
+        </div>
+      </nav>
+
       <OfflineIndicator />
     </div>
   );
