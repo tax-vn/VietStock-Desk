@@ -26,6 +26,7 @@ import {
   auth,
   db,
   handleFirestoreError,
+  isFirestoreUnavailableError,
   signInWithGoogle,
   signOutAccount,
 } from '../firebase';
@@ -159,6 +160,13 @@ export function useCloudDesk(): CloudDeskState {
         }
       })
       .catch((err) => {
+        if (!active) return;
+        if (isFirestoreUnavailableError(err)) {
+          setSyncNotice(
+            'Kết nối Cloud Firestore tạm gián đoạn — đang dùng dữ liệu bộ nhớ đệm cục bộ và sẽ tự đồng bộ lại khi ổn định.'
+          );
+          return;
+        }
         handleFirestoreError(err, OperationType.GET, `users/${uid}/settings/profile`);
       });
 
