@@ -1,8 +1,11 @@
 node_modules/
 build/
 dist/
+dev-dist/
+.wrangler/
 coverage/
 .DS_Store
 *.log
 .env*
 !.env.example
+public/assets/aistudio/

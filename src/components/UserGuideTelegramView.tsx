@@ -548,7 +548,7 @@ export function UserGuideTelegramView({
                   Tùy chỉnh Giao diện cá nhân
                 </h3>
                 <p>
-                  Bấm nút <strong>Giao diện</strong> ở góc trên bên phải thanh tiêu đề (hoặc ở cuối thanh menu trái) để đổi Sáng/Tối/Hệ thống, chọn 4 màu nhấn, tăng giảm cỡ chữ (92%–115%), chọn mật độ bảng dữ liệu và bật chế độ toàn màn hình.
+                  Bấm nút <strong>Giao diện</strong> ở góc trên bên phải thanh tiêu đề để đổi Sáng/Tối/Hệ thống, chọn 4 màu nhấn, tăng giảm cỡ chữ (92%–115%), chọn mật độ bảng dữ liệu và bật chế độ toàn màn hình.
                 </p>
                 <button
                   type="button"

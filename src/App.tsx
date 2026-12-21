@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -16,29 +16,57 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  SlidersHorizontal,
   Wallet,
   X,
 } from 'lucide-react';
 import { AppearanceMenu } from './components/AppearanceMenu';
-import { FundamentalEventsView } from './components/FundamentalEventsView';
-import { MacroRegimeView } from './components/MacroRegimeView';
-import { NewsIntelligenceView } from './components/NewsIntelligenceView';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { OverviewDesk } from './components/OverviewDesk';
-import { PortfolioRiskView } from './components/PortfolioRiskView';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { ScreenerConfluenceView } from './components/ScreenerConfluenceView';
-import { SmartMoneySectorView } from './components/SmartMoneySectorView';
-import { SystemBlueprintView } from './components/SystemBlueprintView';
-import { UserGuideTelegramView } from './components/UserGuideTelegramView';
-import { WealthAssetsView } from './components/WealthAssetsView';
 import { useAppearanceSettings } from './hooks/useAppearanceSettings';
 import { useCloudDesk } from './hooks/useCloudDesk';
 import { useLiveMarketData } from './hooks/useLiveMarketData';
 import { useLiveNews } from './hooks/useLiveNews';
 import type { GoldenWindow, MarketRegime, NavTab, ScoredStock } from './types';
 import { computePortfolioMetrics, scoreStock } from './utils/vnMarketMath';
+
+const MacroRegimeView = lazy(() =>
+  import('./components/MacroRegimeView').then((m) => ({ default: m.MacroRegimeView }))
+);
+const SmartMoneySectorView = lazy(() =>
+  import('./components/SmartMoneySectorView').then((m) => ({ default: m.SmartMoneySectorView }))
+);
+const NewsIntelligenceView = lazy(() =>
+  import('./components/NewsIntelligenceView').then((m) => ({ default: m.NewsIntelligenceView }))
+);
+const FundamentalEventsView = lazy(() =>
+  import('./components/FundamentalEventsView').then((m) => ({ default: m.FundamentalEventsView }))
+);
+const ScreenerConfluenceView = lazy(() =>
+  import('./components/ScreenerConfluenceView').then((m) => ({ default: m.ScreenerConfluenceView }))
+);
+const PortfolioRiskView = lazy(() =>
+  import('./components/PortfolioRiskView').then((m) => ({ default: m.PortfolioRiskView }))
+);
+const WealthAssetsView = lazy(() =>
+  import('./components/WealthAssetsView').then((m) => ({ default: m.WealthAssetsView }))
+);
+const UserGuideTelegramView = lazy(() =>
+  import('./components/UserGuideTelegramView').then((m) => ({ default: m.UserGuideTelegramView }))
+);
+const SystemBlueprintView = lazy(() =>
+  import('./components/SystemBlueprintView').then((m) => ({ default: m.SystemBlueprintView }))
+);
+
+function TabLoadingFallback() {
+  return (
+    <div className="space-y-4 animate-pulse" aria-label="Đang tải phân hệ">
+      <div className="h-8 w-64 rounded-lg bg-slate-200 dark:bg-slate-800" />
+      <div className="h-40 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+      <div className="h-64 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800" />
+    </div>
+  );
+}
 
 const NAV_ITEMS: { id: NavTab; label: string; breadcrumb: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Tổng quan 2 Khung giờ', breadcrumb: 'Tổng quan 2 Khung giờ', icon: LayoutDashboard },
@@ -305,18 +333,6 @@ export default function App() {
                 <PanelLeftClose className="w-3.5 h-3.5" />
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenuOpen(false);
-                setAppearanceOpen(true);
-              }}
-              className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
-              <span>Tùy chỉnh giao diện</span>
-            </button>
           </div>
         </div>
       </aside>
@@ -427,7 +443,9 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'macro' && (
+            {activeTab !== 'overview' && (
+              <Suspense fallback={<TabLoadingFallback />}>
+                {activeTab === 'macro' && (
               <MacroRegimeView
                 regime={regime}
                 onChangeRegime={setRegime}
@@ -542,7 +560,9 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'blueprint' && <SystemBlueprintView />}
+                {activeTab === 'blueprint' && <SystemBlueprintView />}
+              </Suspense>
+            )}
           </div>
         </main>
 
