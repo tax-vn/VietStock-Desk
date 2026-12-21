@@ -50,22 +50,35 @@ function formatPct(val: number): string {
   return `${sign}${val.toFixed(2)}%`;
 }
 
+function formatExactVnd(val: number): string {
+  if (!Number.isFinite(val)) return '0';
+  const rounded = Math.round(val);
+  return rounded.toLocaleString('en-US');
+}
+
+function formatSignedExactVnd(val: number): string {
+  if (!Number.isFinite(val)) return '0';
+  const rounded = Math.round(val);
+  const sign = rounded > 0 ? '+' : '';
+  return `${sign}${rounded.toLocaleString('en-US')}`;
+}
+
 function formatVndCompact(val: number): string {
   const abs = Math.abs(val);
   const sign = val < 0 ? '-' : '';
   if (abs >= 1_000_000_000) {
-    return `${sign}${(abs / 1_000_000_000).toLocaleString('vi-VN', {
+    return `${sign}${(abs / 1_000_000_000).toLocaleString('en-US', {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2,
     })} tỷ`;
   }
   if (abs >= 1_000_000) {
-    return `${sign}${(abs / 1_000_000).toLocaleString('vi-VN', {
+    return `${sign}${(abs / 1_000_000).toLocaleString('en-US', {
       minimumFractionDigits: 1,
       maximumFractionDigits: 1,
     })} tr`;
   }
-  return formatVnd(val);
+  return `${formatExactVnd(val)} đ`;
 }
 
 interface WealthAssetsViewProps {
@@ -1064,13 +1077,13 @@ export function WealthAssetsView({
                           {PLATFORM_LABELS[row.platform]}
                         </td>
                         <td className="py-2 px-3 text-right font-mono tabular-nums">
-                          {row.quantity.toLocaleString('vi-VN')} {UNIT_LABELS[row.unit]}
+                          {row.quantity.toLocaleString('en-US')} {UNIT_LABELS[row.unit]}
                         </td>
                         <td className="py-2 px-3 text-right font-mono tabular-nums font-medium text-slate-900 dark:text-slate-100">
-                          {formatVnd(row.avgBuyPrice)}
+                          {formatExactVnd(row.avgBuyPrice)}
                         </td>
                         <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-700 dark:text-slate-300">
-                          {formatVndCompact(row.quantity * row.avgBuyPrice)}
+                          {formatExactVnd(row.quantity * row.avgBuyPrice)}
                         </td>
                         <td className="py-2 px-3 font-mono text-slate-500">{row.buyDate}</td>
                       </tr>
@@ -1082,7 +1095,7 @@ export function WealthAssetsView({
                         Tổng vốn gốc dự kiến ({previewRowsEffective.length} tài sản)
                       </td>
                       <td className="py-2 px-3 text-right font-mono tabular-nums text-slate-900 dark:text-slate-100">
-                        {formatVndCompact(previewTotalCostVnd)}
+                        {formatExactVnd(previewTotalCostVnd)}
                       </td>
                       <td className="py-2 px-3" />
                     </tr>
@@ -1202,41 +1215,40 @@ export function WealthAssetsView({
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Tổng Giá trị Tài sản Hiện tại
+            Tổng Giá trị Hiện tại (VNĐ)
           </p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
-            {formatVndCompact(computed.totalValueVnd)}
+          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
+            {formatExactVnd(computed.totalValueVnd)}
           </p>
           <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-1">
-            {formatVnd(computed.totalValueVnd)} · {computed.rows.length} khoản mục
+            ~{formatVndCompact(computed.totalValueVnd)} · {computed.rows.length} khoản mục
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Tổng Vốn Gốc Đã Đầu tư
+            Tổng Giá trị Vốn Gốc (VNĐ)
           </p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
-            {formatVndCompact(computed.totalCostVnd)}
+          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
+            {formatExactVnd(computed.totalCostVnd)}
           </p>
           <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-1">
-            {formatVnd(computed.totalCostVnd)}
+            ~{formatVndCompact(computed.totalCostVnd)}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Tổng Lãi / Lỗ Ròng Tạm tính
+            Tổng Lãi / Lỗ Dự tính (VNĐ)
           </p>
           <p
-            className={`text-2xl font-bold font-mono tabular-nums mt-1.5 ${
+            className={`text-xl sm:text-2xl font-bold font-mono tabular-nums mt-1.5 ${
               computed.totalPnlVnd >= 0
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : 'text-rose-600 dark:text-rose-400'
             }`}
           >
-            {computed.totalPnlVnd >= 0 ? '+' : ''}
-            {formatVndCompact(computed.totalPnlVnd)}
+            {formatSignedExactVnd(computed.totalPnlVnd)}
           </p>
           <p
             className={`text-[11px] font-mono tabular-nums mt-1 ${
@@ -1253,11 +1265,11 @@ export function WealthAssetsView({
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
             Tài sản Phòng thủ (Vàng + Quỹ TP + Tiền)
           </p>
-          <p className="text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
+          <p className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1.5">
             {computed.defensivePct.toFixed(1)}%
           </p>
           <p className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 mt-1">
-            {formatVndCompact(computed.defensiveVnd)} · Cổ phiếu &amp; Quỹ CP:{' '}
+            {formatExactVnd(computed.defensiveVnd)} đ · Cổ phiếu &amp; Quỹ CP:{' '}
             {(100 - computed.defensivePct).toFixed(1)}%
           </p>
         </div>
@@ -1332,7 +1344,7 @@ export function WealthAssetsView({
                 </div>
                 <div className="flex items-center gap-4 font-mono tabular-nums shrink-0">
                   <span className="text-slate-900 dark:text-slate-100 font-medium">
-                    {formatVndCompact(item.valueVnd)}
+                    {formatExactVnd(item.valueVnd)}
                   </span>
                   <span className="w-12 text-right text-slate-500 dark:text-slate-400">
                     {item.pct.toFixed(1)}%
@@ -1417,21 +1429,19 @@ export function WealthAssetsView({
                 </div>
                 <div className="flex items-center gap-4 font-mono tabular-nums shrink-0">
                   <span className="text-slate-900 dark:text-slate-100 font-medium">
-                    {formatVndCompact(item.valueVnd)}
+                    {formatExactVnd(item.valueVnd)}
                   </span>
                   <span className="w-12 text-right text-slate-500 dark:text-slate-400">
                     {item.pct.toFixed(1)}%
                   </span>
                   <span
-                    className={`w-16 text-right ${
+                    className={`w-24 text-right ${
                       item.pnlVnd >= 0
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : 'text-rose-600 dark:text-rose-400'
                     }`}
                   >
-                    {item.costVnd > 0
-                      ? `${item.pnlVnd >= 0 ? '+' : ''}${formatVndCompact(item.pnlVnd)}`
-                      : '—'}
+                    {item.costVnd > 0 ? formatSignedExactVnd(item.pnlVnd) : '—'}
                   </span>
                 </div>
               </div>
@@ -1724,10 +1734,10 @@ export function WealthAssetsView({
                 Phát hiện {suspectedTotalCostRows.length} tài sản đang nhập &ldquo;Tổng giá vốn&rdquo; vào ô &ldquo;Giá vốn TB / 1 đơn vị&rdquo;
               </p>
               <p className="text-amber-800/90 dark:text-amber-300/90 leading-relaxed">
-                Ví dụ: <strong>{suspectedTotalCostRows[0].asset.code}</strong> ({suspectedTotalCostRows[0].asset.quantity.toLocaleString('vi-VN')} {UNIT_LABELS[suspectedTotalCostRows[0].asset.unit]}) đang ghi Giá vốn TB{' '}
-                <span className="font-mono">{formatVndCompact(suspectedTotalCostRows[0].asset.avgBuyPrice)}</span> thay vì{' '}
+                Ví dụ: <strong>{suspectedTotalCostRows[0].asset.code}</strong> ({suspectedTotalCostRows[0].asset.quantity.toLocaleString('en-US')} {UNIT_LABELS[suspectedTotalCostRows[0].asset.unit]}) đang ghi Giá vốn TB{' '}
+                <span className="font-mono">{formatExactVnd(suspectedTotalCostRows[0].asset.avgBuyPrice)}</span> thay vì{' '}
                 <span className="font-mono font-semibold">
-                  {formatVnd(Math.round(suspectedTotalCostRows[0].asset.avgBuyPrice / suspectedTotalCostRows[0].asset.quantity))}
+                  {formatExactVnd(Math.round(suspectedTotalCostRows[0].asset.avgBuyPrice / suspectedTotalCostRows[0].asset.quantity))}
                 </span>
                 /{UNIT_LABELS[suspectedTotalCostRows[0].asset.unit]}, khiến Tổng vốn gốc và Lãi/Lỗ bị nhân lên gấp nhiều lần.
               </p>
@@ -1815,176 +1825,193 @@ export function WealthAssetsView({
           </div>
         </div>
 
+        <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-950/30 text-[11px] text-slate-500 dark:text-slate-400 flex flex-wrap items-center justify-between gap-2">
+          <span>Đơn vị giá &amp; tiền: đồng (VNĐ) · Khối lượng: CP / CCQ / Chỉ / Lượng</span>
+          <span>Lãi/Lỗ tạm tính theo giá khớp trực tuyến, chưa gồm thuế &amp; phí bán</span>
+        </div>
+
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40">
-                <th className="py-2.5 px-4">Tài sản</th>
-                <th className="py-2.5 px-3">Sàn / Lưu giữ</th>
+              <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-950/40 whitespace-nowrap">
+                <th className="py-2.5 px-3 text-center w-9">STT</th>
+                <th className="py-2.5 px-3">Mã / Tài sản</th>
+                <th className="py-2.5 px-3">Sàn</th>
                 <th className="py-2.5 px-3 text-right">Khối lượng</th>
-                <th className="py-2.5 px-3 text-right">Giá vốn TB</th>
-                <th className="py-2.5 px-3 text-right">Giá hiện tại</th>
-                <th className="py-2.5 px-3 text-right">Giá trị hiện tại</th>
-                <th className="py-2.5 px-3 text-right">Lãi / Lỗ (VNĐ)</th>
+                <th className="py-2.5 px-3 text-right">Giá TB</th>
+                <th className="py-2.5 px-3 text-right">Giá trị vốn</th>
+                <th className="py-2.5 px-3 text-right">Giá TT</th>
+                <th className="py-2.5 px-3 text-right">Giá trị TT</th>
+                <th className="py-2.5 px-3 text-right">Lãi/Lỗ dự tính</th>
+                <th className="py-2.5 px-3 text-right">% Lãi/Lỗ</th>
                 <th className="py-2.5 px-3 text-right">Tỷ trọng</th>
-                <th className="py-2.5 px-4 text-right">Thao tác</th>
+                <th className="py-2.5 px-3 text-right">Thao tác</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 text-center text-slate-500 dark:text-slate-400">
+                  <td colSpan={12} className="py-10 text-center text-slate-500 dark:text-slate-400">
                     Không có khoản mục tài sản nào khớp bộ lọc hiện tại.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => (
-                  <tr
-                    key={row.asset.id}
-                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                  >
-                    <td className="py-3 px-4">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
-                          {row.asset.code}
-                        </span>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                          {ASSET_CLASS_LABELS[row.asset.assetClass]}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 max-w-[240px] truncate">
-                        {row.asset.name}
-                      </p>
-                      {row.asset.note && (
-                        <p className="text-[11px] text-slate-400 dark:text-slate-500 max-w-[240px] truncate">
-                          {row.asset.note}
-                        </p>
-                      )}
+                <>
+                  {/* Top Summary Row matching brokerage statement layout */}
+                  <tr className="bg-slate-100/80 dark:bg-slate-800/60 font-mono tabular-nums font-bold text-xs border-b border-slate-200 dark:border-slate-700">
+                    <td
+                      colSpan={5}
+                      className="py-2.5 px-3 text-slate-900 dark:text-slate-100 font-sans tracking-wide"
+                    >
+                      TỔNG CỘNG ({filteredRows.length} tài sản)
                     </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      <span className="font-medium text-slate-800 dark:text-slate-200">
-                        {PLATFORM_LABELS[row.asset.platform]}
-                      </span>
-                      <p className="text-[11px] text-slate-400 font-mono">{row.asset.buyDate}</p>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
+                      {formatExactVnd(filteredTotals.cost)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
-                      {row.asset.quantity.toLocaleString('vi-VN')}{' '}
-                      <span className="text-slate-400">{UNIT_LABELS[row.asset.unit]}</span>
+                    <td className="py-2.5 px-3" />
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-900 dark:text-slate-100">
+                      {formatExactVnd(filteredTotals.val)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
-                      <div>
-                        {row.asset.assetClass === 'CASH'
-                          ? '1 đ'
-                          : formatVnd(row.asset.avgBuyPrice)}
-                      </div>
-                      {row.asset.assetClass !== 'CASH' && (
-                        <div className="text-[10px] text-slate-400">
-                          Vốn: {formatVndCompact(row.costValueVnd)}
-                        </div>
-                      )}
+                    <td
+                      className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                        filteredTotals.pnl >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {formatSignedExactVnd(filteredTotals.pnl)}
                     </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">
-                        {row.asset.assetClass === 'CASH'
-                          ? '1 đ'
-                          : formatVnd(row.currentPrice)}
-                      </div>
-                      <div className="text-[10px] text-slate-400 truncate max-w-[140px] ml-auto">
-                        {row.changePct !== null && row.asset.assetClass !== 'CASH' && (
-                          <span
-                            className={`mr-1 ${
-                              row.changePct >= 0
-                                ? 'text-emerald-600 dark:text-emerald-400'
-                                : 'text-rose-600 dark:text-rose-400'
-                            }`}
-                          >
-                            {formatPct(row.changePct)}
+                    <td
+                      className={`py-2.5 px-3 text-right whitespace-nowrap ${
+                        filteredTotals.pnlPct >= 0
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-rose-600 dark:text-rose-400'
+                      }`}
+                    >
+                      {formatPct(filteredTotals.pnlPct)}
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap text-slate-600 dark:text-slate-300">
+                      {computed.totalValueVnd > 0
+                        ? `${((filteredTotals.val / computed.totalValueVnd) * 100).toFixed(1)}%`
+                        : '—'}
+                    </td>
+                    <td className="py-2.5 px-3" />
+                  </tr>
+
+                  {filteredRows.map((row, index) => (
+                    <tr
+                      key={row.asset.id}
+                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-400">
+                        {index + 1}
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                            {row.asset.code}
                           </span>
+                          <span className="text-[10px] text-slate-400">
+                            {ASSET_CLASS_LABELS[row.asset.assetClass]}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-0.5 max-w-[200px] truncate">
+                          {row.asset.name}
+                        </p>
+                        {row.asset.note && (
+                          <p className="text-[10px] text-slate-400 dark:text-slate-500 max-w-[200px] truncate">
+                            {row.asset.note}
+                          </p>
                         )}
-                        <span>{row.sourceLabel}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100">
-                      {formatVnd(row.marketValueVnd)}
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
-                      <div
-                        className={`font-semibold ${
+                      </td>
+                      <td className="py-2.5 px-3 whitespace-nowrap">
+                        <span className="font-medium text-slate-800 dark:text-slate-200">
+                          {PLATFORM_LABELS[row.asset.platform]}
+                        </span>
+                        <p className="text-[10px] text-slate-400 font-mono">{row.asset.buyDate}</p>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-800 dark:text-slate-200">
+                        {row.asset.quantity.toLocaleString('en-US')}{' '}
+                        <span className="text-[10px] text-slate-400">
+                          {UNIT_LABELS[row.asset.unit]}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                        {row.asset.assetClass === 'CASH' ? '1' : formatExactVnd(row.asset.avgBuyPrice)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-medium text-slate-800 dark:text-slate-200">
+                        {formatExactVnd(row.costValueVnd)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        <div className="font-semibold text-slate-900 dark:text-slate-100">
+                          {row.asset.assetClass === 'CASH' ? '1' : formatExactVnd(row.currentPrice)}
+                        </div>
+                        <div className="text-[10px] text-slate-400 truncate max-w-[120px] ml-auto">
+                          {row.changePct !== null && row.asset.assetClass !== 'CASH' && (
+                            <span
+                              className={`mr-1 ${
+                                row.changePct >= 0
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : 'text-rose-600 dark:text-rose-400'
+                              }`}
+                            >
+                              {formatPct(row.changePct)}
+                            </span>
+                          )}
+                          <span>{row.sourceLabel}</span>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold text-slate-900 dark:text-slate-100">
+                        {formatExactVnd(row.marketValueVnd)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
                           row.pnlVnd >= 0
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
-                        {row.pnlVnd >= 0 ? '+' : ''}
-                        {formatVnd(row.pnlVnd)}
-                      </div>
-                      <div
-                        className={`text-[11px] ${
+                        {formatSignedExactVnd(row.pnlVnd)}
+                      </td>
+                      <td
+                        className={`py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap font-semibold ${
                           row.pnlPct >= 0
                             ? 'text-emerald-600 dark:text-emerald-400'
                             : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
                         {formatPct(row.pnlPct)}
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
-                      {row.weightPct.toFixed(1)}%
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEditForm(row.asset)}
-                          className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
-                          title="Chỉnh sửa"
-                          aria-label={`Chỉnh sửa ${row.asset.code}`}
-                        >
-                          <Edit3 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void onDeleteAsset(row.asset.id)}
-                          className="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600"
-                          title="Xóa"
-                          aria-label={`Xóa ${row.asset.code}`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums whitespace-nowrap text-slate-700 dark:text-slate-300">
+                        {row.weightPct.toFixed(1)}%
+                      </td>
+                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(row.asset)}
+                            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
+                            title="Chỉnh sửa"
+                            aria-label={`Chỉnh sửa ${row.asset.code}`}
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteAsset(row.asset.id)}
+                            className="p-1.5 rounded hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-400 hover:text-rose-600"
+                            title="Xóa"
+                            aria-label={`Xóa ${row.asset.code}`}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </>
               )}
             </tbody>
-            {filteredRows.length > 0 && (
-              <tfoot>
-                <tr className="border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 font-mono tabular-nums font-semibold text-xs">
-                  <td colSpan={5} className="py-3 px-4 text-slate-700 dark:text-slate-300 font-sans">
-                    Tổng nhóm đang lọc ({filteredRows.length} tài sản) · Vốn gốc:{' '}
-                    <span className="font-mono">{formatVnd(filteredTotals.cost)}</span>
-                  </td>
-                  <td className="py-3 px-3 text-right text-slate-900 dark:text-slate-100">
-                    {formatVnd(filteredTotals.val)}
-                  </td>
-                  <td
-                    className={`py-3 px-3 text-right ${
-                      filteredTotals.pnl >= 0
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-rose-600 dark:text-rose-400'
-                    }`}
-                  >
-                    {filteredTotals.pnl >= 0 ? '+' : ''}
-                    {formatVnd(filteredTotals.pnl)} ({formatPct(filteredTotals.pnlPct)})
-                  </td>
-                  <td colSpan={2} className="py-3 px-4 text-right text-slate-500">
-                    {computed.totalValueVnd > 0
-                      ? `${((filteredTotals.val / computed.totalValueVnd) * 100).toFixed(1)}%`
-                      : '—'}
-                  </td>
-                </tr>
-              </tfoot>
-            )}
           </table>
         </div>
 
