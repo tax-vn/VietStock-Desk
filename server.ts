@@ -1,5 +1,6 @@
 import express, { type NextFunction, type Request as ExpressRequest, type Response as ExpressResponse } from 'express';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { handleApiRequest } from './api/apiHandler.ts';
@@ -13,6 +14,7 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
+  const httpServer = http.createServer(app);
 
   // Read raw text body up to 64KB for /api routes and forward to shared Web-Standards handler
   app.use('/api', express.text({ type: '*/*', limit: '64kb' }));
@@ -70,7 +72,11 @@ async function startServer() {
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -87,7 +93,7 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`VietStock Desk server listening on http://0.0.0.0:${PORT}`);
   });
 }
