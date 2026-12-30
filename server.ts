@@ -54,6 +54,9 @@ async function startServer() {
       });
 
       const webResponse = await handleApiRequest(webRequest, {
+        CF_AI_MODEL: process.env.CF_AI_MODEL,
+        GROQ_API_KEY: process.env.GROQ_API_KEY,
+        GROQ_MODEL: process.env.GROQ_MODEL,
         GEMINI_API_KEY: process.env.GEMINI_API_KEY,
         ALLOWED_AI_EMAILS: process.env.ALLOWED_AI_EMAILS,
         FIREBASE_PROJECT_ID: process.env.FIREBASE_PROJECT_ID,

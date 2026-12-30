@@ -1,7 +1,7 @@
 // Runtime-agnostic Web-Standards API Router for VietStock Desk
 // Runs identically on both Node.js (server.ts) and Cloudflare Workers (worker.ts)
 
-import { GoogleGenAI } from '@google/genai';
+import { runStructuredAiWithFallback, type AiPipelineEnv } from './aiPipeline.ts';
 import { enforceAndConsumeAiQuota, isPrimaryAdminEmail } from './aiQuotaGuard.ts';
 import { verifyFirebaseCaller, type AuthGuardEnv } from './authGuard.ts';
 import {
@@ -21,9 +21,7 @@ import {
   type TelegramCronEnv,
 } from './telegramCron.ts';
 
-export interface ApiRuntimeEnv extends AuthGuardEnv, TelegramCronEnv {
-  GEMINI_API_KEY?: string;
-}
+export interface ApiRuntimeEnv extends AuthGuardEnv, TelegramCronEnv, AiPipelineEnv {}
 
 const MAX_JSON_BODY_BYTES = 128 * 1024;
 
@@ -72,10 +70,12 @@ async function parseJsonBody<T>(
   }
 }
 
-function getValidApiKey(env: ApiRuntimeEnv): string | null {
-  const key = (env.GEMINI_API_KEY || '').trim();
-  if (!key || key === 'MY_GEMINI_API_KEY') return null;
-  return key;
+function buildAiTierHeaders(provider: string, model: string, attemptedTiers: string[]): Record<string, string> {
+  return {
+    'X-AI-Provider': provider,
+    'X-AI-Model': model,
+    'X-AI-Pipeline': attemptedTiers.join(' -> '),
+  };
 }
 
 const WEALTH_REVIEW_SCHEMA = {
@@ -360,17 +360,6 @@ const TICKER_NEWS_BRIEF_SCHEMA = {
 };
 
 async function handleWealthReview(request: Request, env: ApiRuntimeEnv): Promise<Response> {
-  const apiKey = getValidApiKey(env);
-  if (!apiKey) {
-    return jsonResponse(
-      {
-        error:
-          'Chưa cấu hình GEMINI_API_KEY trên máy chủ/Worker. Vui lòng thiết lập khóa trong phần Secrets.',
-      },
-      503
-    );
-  }
-
   const parsedBody = await parseJsonBody<{
     mode?: string;
     userQuestion?: string;
@@ -488,89 +477,32 @@ NGUYÊN TẮC BẮT BUỘC:
     2
   );
 
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': 'aistudio-build' },
-      },
-    });
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: systemInstruction,
+  const aiResult = await runStructuredAiWithFallback(
+    {
+      taskName: 'wealth_review',
+      systemInstruction,
       input: promptInput,
-      generation_config: {
-        thinking_level: 'high',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: WEALTH_REVIEW_SCHEMA,
-      },
-      store: false,
-    });
+      schema: WEALTH_REVIEW_SCHEMA,
+    },
+    env
+  );
 
-    const rawText = interaction.output_text;
-    if (!rawText) {
-      return jsonResponse(
-        { error: 'Mô hình AI không trả về nội dung phân tích. Vui lòng thử lại.' },
-        502
-      );
-    }
+  if (!aiResult.ok) {
+    return jsonResponse({ error: aiResult.error }, aiResult.status);
+  }
 
-    const parsed = JSON.parse(rawText);
-    return jsonResponse({
+  return jsonResponse(
+    {
       generatedAt: new Date().toISOString(),
       mode,
-      ...parsed,
-    });
-  } catch (err: unknown) {
-    const status =
-      typeof err === 'object' && err !== null && 'status' in err
-        ? Number((err as { status?: number }).status)
-        : 500;
-    const errMsg = err instanceof Error ? err.message : 'Lỗi kết nối tới dịch vụ AI.';
-    console.error('Gemini wealth review error:', status, errMsg);
-
-    if (status === 400 || status === 401 || status === 403) {
-      return jsonResponse(
-        {
-          error:
-            'Khóa GEMINI_API_KEY không hợp lệ hoặc chưa đủ quyền truy cập. Vui lòng kiểm tra trong mục Secrets.',
-        },
-        status
-      );
-    }
-    if (status === 429) {
-      return jsonResponse(
-        {
-          error: 'Hệ thống AI đang nhận quá nhiều yêu cầu. Vui lòng chờ vài giây rồi thử lại.',
-        },
-        429
-      );
-    }
-    return jsonResponse(
-      {
-        error: `Không thể hoàn tất phân tích AI lúc này (${errMsg.slice(0, 140)}).`,
-      },
-      502
-    );
-  }
+      ...aiResult.data,
+    },
+    200,
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+  );
 }
 
 async function handleScreenerAdvisor(request: Request, env: ApiRuntimeEnv): Promise<Response> {
-  const apiKey = getValidApiKey(env);
-  if (!apiKey) {
-    return jsonResponse(
-      {
-        error:
-          'Chưa cấu hình GEMINI_API_KEY trên máy chủ/Worker. Vui lòng thiết lập khóa trong phần Secrets.',
-      },
-      503
-    );
-  }
-
   const parsedBody = await parseJsonBody<{
     strategyStyle?: string;
     userPrompt?: string;
@@ -693,81 +625,32 @@ QUY TẮC BẮT BUỘC:
     2
   );
 
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': 'aistudio-build' },
-      },
-    });
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: systemInstruction,
+  const aiResult = await runStructuredAiWithFallback(
+    {
+      taskName: 'screener_advisor',
+      systemInstruction,
       input: inputPayload,
-      generation_config: {
-        thinking_level: 'high',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: SCREENER_AI_SCHEMA,
-      },
-      store: false,
-    });
+      schema: SCREENER_AI_SCHEMA,
+    },
+    env
+  );
 
-    const rawText = interaction.output_text;
-    if (!rawText) {
-      return jsonResponse({ error: 'AI không trả về dữ liệu gợi ý. Vui lòng thử lại.' }, 502);
-    }
+  if (!aiResult.ok) {
+    return jsonResponse({ error: aiResult.error }, aiResult.status);
+  }
 
-    const parsed = JSON.parse(rawText);
-    return jsonResponse({
+  return jsonResponse(
+    {
       generatedAt: new Date().toISOString(),
       strategyStyle,
-      ...parsed,
-    });
-  } catch (err: unknown) {
-    const status =
-      typeof err === 'object' && err !== null && 'status' in err
-        ? Number((err as { status?: number }).status)
-        : 500;
-    const errMsg = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.';
-    console.error('Gemini screener advisor error:', status, errMsg);
-    if (status === 400 || status === 401 || status === 403) {
-      return jsonResponse(
-        {
-          error:
-            'Khóa GEMINI_API_KEY không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra trong Secrets.',
-        },
-        status
-      );
-    }
-    if (status === 429) {
-      return jsonResponse(
-        { error: 'Hệ thống AI đang quá tải tạm thời. Vui lòng thử lại sau vài giây.' },
-        429
-      );
-    }
-    return jsonResponse(
-      { error: `Không thể chạy bộ lọc AI lúc này (${errMsg.slice(0, 140)}).` },
-      502
-    );
-  }
+      ...aiResult.data,
+    },
+    200,
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+  );
 }
 
 async function handleNewsStrategy(request: Request, env: ApiRuntimeEnv): Promise<Response> {
-  const apiKey = getValidApiKey(env);
-  if (!apiKey) {
-    return jsonResponse(
-      {
-        error:
-          'Chưa cấu hình GEMINI_API_KEY trên máy chủ/Worker. Vui lòng thiết lập khóa trong phần Secrets.',
-      },
-      503
-    );
-  }
-
   const parsedBody = await parseJsonBody<{
     regime?: string;
     focusSector?: string;
@@ -856,83 +739,31 @@ Nhiệm vụ: Đọc dòng tin tức trực tuyến mới nhất từ các ngu�
     2
   );
 
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': 'aistudio-build' },
-      },
-    });
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: systemInstruction,
+  const aiResult = await runStructuredAiWithFallback(
+    {
+      taskName: 'news_strategy',
+      systemInstruction,
       input: inputPayload,
-      generation_config: {
-        thinking_level: 'high',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: NEWS_STRATEGY_SCHEMA,
-      },
-      store: false,
-    });
+      schema: NEWS_STRATEGY_SCHEMA,
+    },
+    env
+  );
 
-    const rawText = interaction.output_text;
-    if (!rawText) {
-      return jsonResponse(
-        { error: 'AI không trả về bản tổng hợp tin tức. Vui lòng thử lại.' },
-        502
-      );
-    }
-
-    const parsed = JSON.parse(rawText);
-    return jsonResponse({
-      generatedAt: new Date().toISOString(),
-      ...parsed,
-    });
-  } catch (err: unknown) {
-    const status =
-      typeof err === 'object' && err !== null && 'status' in err
-        ? Number((err as { status?: number }).status)
-        : 500;
-    const errMsg = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.';
-    console.error('Gemini news strategy error:', status, errMsg);
-    if (status === 400 || status === 401 || status === 403) {
-      return jsonResponse(
-        {
-          error:
-            'Khóa GEMINI_API_KEY không hợp lệ hoặc chưa đủ quyền. Vui lòng kiểm tra trong Secrets.',
-        },
-        status
-      );
-    }
-    if (status === 429) {
-      return jsonResponse(
-        { error: 'Hệ thống AI đang nhận nhiều yêu cầu. Vui lòng thử lại sau vài giây.' },
-        429
-      );
-    }
-    return jsonResponse(
-      { error: `Không thể chạy AI xử lý tin tức lúc này (${errMsg.slice(0, 140)}).` },
-      502
-    );
+  if (!aiResult.ok) {
+    return jsonResponse({ error: aiResult.error }, aiResult.status);
   }
+
+  return jsonResponse(
+    {
+      generatedAt: new Date().toISOString(),
+      ...aiResult.data,
+    },
+    200,
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+  );
 }
 
 async function handleTickerNewsBrief(request: Request, env: ApiRuntimeEnv): Promise<Response> {
-  const apiKey = getValidApiKey(env);
-  if (!apiKey) {
-    return jsonResponse(
-      {
-        error:
-          'Chưa cấu hình GEMINI_API_KEY trên máy chủ/Worker. Vui lòng thiết lập khóa trong phần Secrets.',
-      },
-      503
-    );
-  }
-
   const parsedBody = await parseJsonBody<{
     ticker?: string;
     regime?: string;
@@ -994,58 +825,30 @@ Nhiệm vụ: Đọc trực tiếp các bài báo mới nhất từ các nguồn
     2
   );
 
-  try {
-    const ai = new GoogleGenAI({
-      apiKey,
-      httpOptions: {
-        headers: { 'User-Agent': 'aistudio-build' },
-      },
-    });
-
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      system_instruction: systemInstruction,
+  const aiResult = await runStructuredAiWithFallback(
+    {
+      taskName: 'ticker_news_brief',
+      systemInstruction,
       input: inputPayload,
-      generation_config: {
-        thinking_level: 'high',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: TICKER_NEWS_BRIEF_SCHEMA,
-      },
-      store: false,
-    });
+      schema: TICKER_NEWS_BRIEF_SCHEMA,
+    },
+    env
+  );
 
-    const rawText = interaction.output_text;
-    if (!rawText) {
-      return jsonResponse(
-        { error: 'AI không trả về phân tích cho mã này. Vui lòng thử lại.' },
-        502
-      );
-    }
+  if (!aiResult.ok) {
+    return jsonResponse({ error: aiResult.error }, aiResult.status);
+  }
 
-    const parsed = JSON.parse(rawText);
-    return jsonResponse({
+  return jsonResponse(
+    {
       generatedAt: new Date().toISOString(),
       ticker,
       companyName: tickerNews.companyName,
-      ...parsed,
-    });
-  } catch (err: unknown) {
-    const status =
-      typeof err === 'object' && err !== null && 'status' in err
-        ? Number((err as { status?: number }).status)
-        : 500;
-    const errMsg = err instanceof Error ? err.message : 'Lỗi kết nối dịch vụ AI.';
-    console.error(`Gemini ticker news brief error (${ticker}):`, status, errMsg);
-    return jsonResponse(
-      {
-        error: `Không thể chạy AI phân tích mã ${ticker} lúc này (${errMsg.slice(0, 140)}).`,
-      },
-      status >= 400 && status < 500 ? status : 502
-    );
-  }
+      ...aiResult.data,
+    },
+    200,
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+  );
 }
 
 export async function handleApiRequest(
