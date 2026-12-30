@@ -53,10 +53,29 @@ export interface StructuredAiFailure {
 }
 
 const DEFAULT_CF_PRIMARY_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const DEFAULT_CF_SECONDARY_MODEL = '@cf/meta/llama-3.1-8b-instruct-fast';
 const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
+const TIER1_TIMEOUT_MS = 18000;
+const TIER2_TIMEOUT_MS = 15000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timeout sau ${Math.round(ms / 1000)}s`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 function isValidSecret(raw: string | undefined, placeholder: string): string | null {
   const val = (raw || '').trim();
@@ -126,7 +145,14 @@ function validateAndNormalizeAgainstSchema(
 
     if (Array.isArray(schema.required)) {
       for (const reqKey of schema.required) {
-        if (!(reqKey in inputObj) || inputObj[reqKey] === undefined || inputObj[reqKey] === null) {
+        const propSchema = schema.properties?.[reqKey];
+        const rawProp = inputObj[reqKey];
+        if (rawProp === undefined || rawProp === null) {
+          // For nested string leaf fields without enum, fill safe fallback instead of discarding whole response
+          if (path !== '$' && propSchema?.type === 'string' && !propSchema.enum) {
+            outObj[reqKey] = '';
+            continue;
+          }
           return { ok: false, reason: `Thiếu trường bắt buộc ${path}.${reqKey}` };
         }
       }
@@ -134,9 +160,9 @@ function validateAndNormalizeAgainstSchema(
 
     if (schema.properties) {
       for (const [propKey, propSchema] of Object.entries(schema.properties)) {
-        if (propKey in inputObj && inputObj[propKey] !== undefined && inputObj[propKey] !== null) {
+        if (propKey in outObj && outObj[propKey] !== undefined && outObj[propKey] !== null) {
           const check = validateAndNormalizeAgainstSchema(
-            inputObj[propKey],
+            outObj[propKey],
             propSchema,
             `${path}.${propKey}`
           );
@@ -242,75 +268,47 @@ async function runTier1CloudflareWorkersAi(
     };
   }
 
-  const configuredModel = (env.CF_AI_MODEL || '').trim();
-  const candidateModels = configuredModel
-    ? [configuredModel]
-    : [DEFAULT_CF_PRIMARY_MODEL, DEFAULT_CF_SECONDARY_MODEL];
-
+  const model = (env.CF_AI_MODEL || '').trim() || DEFAULT_CF_PRIMARY_MODEL;
   const strictSystemPrompt = buildStrictJsonSystemPrompt(req.systemInstruction, req.schema);
-  const messages = [
-    { role: 'system', content: strictSystemPrompt },
-    { role: 'user', content: req.input },
-  ];
 
-  const errors: string[] = [];
+  try {
+    const rawRes = await withTimeout(
+      env.AI.run(model, {
+        messages: [
+          { role: 'system', content: strictSystemPrompt },
+          { role: 'user', content: req.input },
+        ],
+        max_tokens: 4096,
+        temperature: 0.2,
+        response_format: { type: 'json_object' },
+      }),
+      TIER1_TIMEOUT_MS,
+      'Cloudflare Workers AI'
+    );
 
-  for (const model of candidateModels) {
-    // Attempt 1: Native JSON Schema constrained decoding on Workers AI
-    // Attempt 2: Standard json_object mode if a specific model rejects json_schema
-    const formatAttempts: Array<Record<string, unknown>> = [
-      {
-        type: 'json_schema',
-        json_schema: {
-          name: req.taskName,
-          schema: req.schema,
-        },
-      },
-      { type: 'json_object' },
-    ];
-
-    for (const responseFormat of formatAttempts) {
-      try {
-        const rawRes = await env.AI.run(model, {
-          messages,
-          max_tokens: 4096,
-          temperature: 0.2,
-          response_format: responseFormat,
-        });
-
-        const payload = extractCloudflareAiOutput(rawRes);
-        const parsed = parseStructuredJson(payload);
-        if (!parsed) {
-          errors.push(`${model} (${String(responseFormat.type)}): JSON không hợp lệ`);
-          continue;
-        }
-
-        const validated = validateAndNormalizeAgainstSchema(parsed, req.schema);
-        if (!validated.ok) {
-          errors.push(`${model} (${String(responseFormat.type)}): ${validated.reason}`);
-          continue;
-        }
-
-        return {
-          ok: true,
-          data: validated.value as Record<string, unknown>,
-          model,
-        };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        errors.push(`${model} (${String(responseFormat.type)}): ${msg.slice(0, 120)}`);
-        // If rate-limited, quota-exhausted, or model unavailable, move immediately to next model/tier
-        if (/429|quota|limit|neuron|overloaded|timeout/i.test(msg)) {
-          break;
-        }
-      }
+    const payload = extractCloudflareAiOutput(rawRes);
+    const parsed = parseStructuredJson(payload);
+    if (!parsed) {
+      return { ok: false, reason: `${model}: JSON không hợp lệ` };
     }
-  }
 
-  return {
-    ok: false,
-    reason: errors.join(' | ') || 'Cloudflare Workers AI không trả về kết quả hợp lệ',
-  };
+    const validated = validateAndNormalizeAgainstSchema(parsed, req.schema);
+    if (!validated.ok) {
+      return { ok: false, reason: `${model}: ${validated.reason}` };
+    }
+
+    return {
+      ok: true,
+      data: validated.value as Record<string, unknown>,
+      model,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return {
+      ok: false,
+      reason: `${model}: ${msg.slice(0, 140)}`,
+    };
+  }
 }
 
 async function runTier2GroqApi(
@@ -349,7 +347,7 @@ async function runTier2GroqApi(
           { role: 'user', content: req.input },
         ],
       }),
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(TIER2_TIMEOUT_MS),
     });
 
     if (!resp.ok) {
@@ -427,7 +425,7 @@ async function runTier3GeminiApi(
       system_instruction: req.systemInstruction,
       input: req.input,
       generation_config: {
-        thinking_level: 'high',
+        thinking_level: 'low',
       },
       response_format: {
         type: 'text',
