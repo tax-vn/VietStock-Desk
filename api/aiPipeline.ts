@@ -1,6 +1,6 @@
-// 3-Tier Automatic AI Fallback Pipeline for VietStock Desk
-// Tier 1 (Primary, 0 VND, no API key): Cloudflare Workers AI (env.AI.run)
-// Tier 2 (Fallback 1, 0 VND, ultra-fast): Groq API (https://api.groq.com/openai/v1/chat/completions)
+// 3-Tier Automatic AI Fallback Pipeline for VietStock Desk (Reasoning-First Architecture)
+// Tier 1 (Primary, 0 VND, ultra-fast deep reasoning): Groq API (openai/gpt-oss-120b, reasoning_effort: medium)
+// Tier 2 (Fallback 1, 0 VND, zero API key): Cloudflare Workers AI (env.AI.run, @cf/openai/gpt-oss-120b)
 // Tier 3 (Final Fallback, backward-compatible): Google Gemini API (GEMINI_API_KEY)
 //
 // Guarantees 100% identical JSON schema contract across all 3 tiers so Frontend never breaks.
@@ -53,15 +53,15 @@ export interface StructuredAiFailure {
   attemptedTiers: string[];
 }
 
-const DEFAULT_CF_PRIMARY_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
 const GROQ_FALLBACK_MODEL = 'openai/gpt-oss-20b';
+const DEFAULT_CF_PRIMARY_MODEL = '@cf/openai/gpt-oss-120b';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const TIER1_TIMEOUT_MS = 28000;
-const TIER2_TIMEOUT_MS = 22000;
-const TIER1_MAX_OUTPUT_TOKENS = 4096;
-const TIER2_MAX_OUTPUT_TOKENS = 6144;
+const GROQ_TIMEOUT_MS = 25000;
+const CF_AI_TIMEOUT_MS = 35000;
+const GROQ_MAX_OUTPUT_TOKENS = 8192;
+const CF_AI_MAX_OUTPUT_TOKENS = 4096;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -425,9 +425,48 @@ ${JSON.stringify(schema)}`;
 function extractCloudflareAiOutput(rawResult: unknown): unknown {
   if (!rawResult || typeof rawResult !== 'object') return rawResult;
   const obj = rawResult as Record<string, unknown>;
+
+  // OpenAI Responses API format (used by @cf/openai/gpt-oss-120b and @cf/openai/gpt-oss-20b)
+  if (typeof obj.output_text === 'string' && obj.output_text.trim()) {
+    return obj.output_text;
+  }
+  if (Array.isArray(obj.output) && obj.output.length > 0) {
+    const textParts: string[] = [];
+    for (const item of obj.output) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as {
+        type?: string;
+        content?: Array<{ type?: string; text?: string }> | string;
+        text?: string;
+      };
+      if (entry.type === 'reasoning') continue;
+      if (typeof entry.content === 'string' && entry.content.trim()) {
+        textParts.push(entry.content);
+        continue;
+      }
+      if (Array.isArray(entry.content)) {
+        for (const part of entry.content) {
+          if (part && typeof part.text === 'string' && part.text.trim()) {
+            textParts.push(part.text);
+          }
+        }
+        continue;
+      }
+      if (typeof entry.text === 'string' && entry.text.trim()) {
+        textParts.push(entry.text);
+      }
+    }
+    if (textParts.length > 0) {
+      return textParts.join('\n');
+    }
+  }
+
+  // Standard Workers AI chat/text format (Llama / Qwen / Gemma)
   if ('response' in obj && obj.response !== undefined) {
     return obj.response;
   }
+
+  // OpenAI Chat Completions format
   if (Array.isArray(obj.choices) && obj.choices.length > 0) {
     const first = obj.choices[0] as { message?: { content?: unknown } };
     if (first?.message?.content !== undefined) {
@@ -437,7 +476,7 @@ function extractCloudflareAiOutput(rawResult: unknown): unknown {
   return rawResult;
 }
 
-async function runTier1CloudflareWorkersAi(
+async function runCloudflareWorkersAiTier(
   req: StructuredAiRequest,
   env: AiPipelineEnv
 ): Promise<
@@ -454,20 +493,27 @@ async function runTier1CloudflareWorkersAi(
 
   const model = (env.CF_AI_MODEL || '').trim() || DEFAULT_CF_PRIMARY_MODEL;
   const strictSystemPrompt = buildStrictJsonSystemPrompt(req.systemInstruction, req.schema);
+  const isResponsesApiModel = model.includes('gpt-oss');
 
   try {
-    // Run directly on native fp8-fast without response_format:{type:'json_object'},
-    // which avoids Workers AI's internal @cf/meta/llama-3.3-70b-json redirect that can return empty/slow responses.
+    const inputs: Record<string, unknown> = isResponsesApiModel
+      ? {
+          instructions: strictSystemPrompt,
+          input: req.input,
+          reasoning: { effort: 'medium' },
+        }
+      : {
+          messages: [
+            { role: 'system', content: strictSystemPrompt },
+            { role: 'user', content: req.input },
+          ],
+          max_tokens: CF_AI_MAX_OUTPUT_TOKENS,
+          temperature: 0.2,
+        };
+
     const rawRes = await withTimeout(
-      env.AI.run(model, {
-        messages: [
-          { role: 'system', content: strictSystemPrompt },
-          { role: 'user', content: req.input },
-        ],
-        max_tokens: TIER1_MAX_OUTPUT_TOKENS,
-        temperature: 0.2,
-      }),
-      TIER1_TIMEOUT_MS,
+      env.AI.run(model, inputs),
+      CF_AI_TIMEOUT_MS,
       'Cloudflare Workers AI'
     );
 
@@ -513,14 +559,14 @@ async function callGroqOnce(
   const payload: Record<string, unknown> = {
     model,
     temperature: 0.2,
-    max_completion_tokens: TIER2_MAX_OUTPUT_TOKENS,
+    max_completion_tokens: GROQ_MAX_OUTPUT_TOKENS,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userInput },
     ],
   };
   if (model.includes('gpt-oss')) {
-    payload.reasoning_effort = 'low';
+    payload.reasoning_effort = 'medium';
   }
   if (useJsonFormat) {
     payload.response_format = { type: 'json_object' };
@@ -533,7 +579,7 @@ async function callGroqOnce(
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(TIER2_TIMEOUT_MS),
+    signal: AbortSignal.timeout(GROQ_TIMEOUT_MS),
   });
 
   if (!resp.ok) {
@@ -547,7 +593,7 @@ async function callGroqOnce(
   return { ok: true, content: body?.choices?.[0]?.message?.content || '' };
 }
 
-async function runTier2GroqApi(
+async function runGroqApiTier(
   req: StructuredAiRequest,
   env: AiPipelineEnv
 ): Promise<
@@ -730,8 +776,8 @@ async function runTier3GeminiApi(
 
 /**
  * Executes a structured JSON AI task through the 3-Tier Automatic Fallback Pipeline:
- * 1) Cloudflare Workers AI (env.AI.run) — 0 VND, zero API key
- * 2) Groq API (GROQ_API_KEY) — 0 VND free tier, ultra-fast
+ * 1) Groq API (openai/gpt-oss-120b, reasoning_effort: medium) — 0 VND, deep reasoning + ultra-fast
+ * 2) Cloudflare Workers AI (env.AI.run, @cf/openai/gpt-oss-120b) — 0 VND, zero API key
  * 3) Google Gemini API (GEMINI_API_KEY) — backward-compatible final fallback
  */
 export async function runStructuredAiWithFallback<
@@ -742,35 +788,36 @@ export async function runStructuredAiWithFallback<
   let configuredTierCount = 0;
   let lastHttpStatus = 502;
 
-  // Tier 1: Cloudflare Workers AI
-  const t1 = await runTier1CloudflareWorkersAi(req, env);
+  // Tier 1: Groq API (openai/gpt-oss-120b, reasoning_effort: medium)
+  const t1 = await runGroqApiTier(req, env);
   if (t1.ok) {
-    attemptedTiers.push(`tier1:cf-ai(${t1.model}):ok`);
+    attemptedTiers.push(`tier1:groq(${t1.model}):ok`);
     return {
       ok: true,
       data: t1.data as T,
-      provider: 'cloudflare-workers-ai',
+      provider: 'groq',
       model: t1.model,
       attemptedTiers,
     };
   }
   if (!t1.skipped) {
     configuredTierCount += 1;
-    attemptedTiers.push('tier1:cf-ai:failed');
-    tierDiagnostics.push(`T1(WorkersAI): ${t1.reason}`);
-    console.warn(`[AI Pipeline][${req.taskName}] Tier 1 (Workers AI) failed -> falling back to Tier 2:`, t1.reason);
+    if (t1.status) lastHttpStatus = t1.status;
+    attemptedTiers.push('tier1:groq:failed');
+    tierDiagnostics.push(`T1(Groq): ${t1.reason}`);
+    console.warn(`[AI Pipeline][${req.taskName}] Tier 1 (Groq) failed -> falling back to Tier 2:`, t1.reason);
   } else {
-    attemptedTiers.push('tier1:cf-ai:skipped');
+    attemptedTiers.push('tier1:groq:skipped');
   }
 
-  // Tier 2: Groq API
-  const t2 = await runTier2GroqApi(req, env);
+  // Tier 2: Cloudflare Workers AI (@cf/openai/gpt-oss-120b)
+  const t2 = await runCloudflareWorkersAiTier(req, env);
   if (t2.ok) {
-    attemptedTiers.push(`tier2:groq(${t2.model}):ok`);
+    attemptedTiers.push(`tier2:cf-ai(${t2.model}):ok`);
     return {
       ok: true,
       data: t2.data as T,
-      provider: 'groq',
+      provider: 'cloudflare-workers-ai',
       model: t2.model,
       attemptedTiers,
       fallbackReasons: tierDiagnostics.length > 0 ? tierDiagnostics : undefined,
@@ -778,12 +825,11 @@ export async function runStructuredAiWithFallback<
   }
   if (!t2.skipped) {
     configuredTierCount += 1;
-    if (t2.status) lastHttpStatus = t2.status;
-    attemptedTiers.push('tier2:groq:failed');
-    tierDiagnostics.push(`T2(Groq): ${t2.reason}`);
-    console.warn(`[AI Pipeline][${req.taskName}] Tier 2 (Groq) failed -> falling back to Tier 3:`, t2.reason);
+    attemptedTiers.push('tier2:cf-ai:failed');
+    tierDiagnostics.push(`T2(WorkersAI): ${t2.reason}`);
+    console.warn(`[AI Pipeline][${req.taskName}] Tier 2 (Workers AI) failed -> falling back to Tier 3:`, t2.reason);
   } else {
-    attemptedTiers.push('tier2:groq:skipped');
+    attemptedTiers.push('tier2:cf-ai:skipped');
   }
 
   // Tier 3: Google Gemini API
