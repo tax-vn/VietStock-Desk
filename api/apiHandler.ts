@@ -458,24 +458,20 @@ NGUYÊN TẮC BẮT BUỘC:
 5. Trong "critiques": ít nhất 3 luận điểm phản biện thẳng thắn dựa trên số liệu thật. Trong "stressScenarios": lượng hóa tác động bằng % và số tiền VNĐ gần đúng lên tổng tài sản.
 6. Trả về đúng JSON hợp lệ theo schema được yêu cầu.`;
 
-  const promptInput = JSON.stringify(
-    {
-      cheDoPhanTich: modeDirective,
-      cauHoiCuTheCuaNhaDauTu:
-        userQuestion ||
-        'Hãy thống kê danh mục hiện tại, phân tích điểm yếu lớn nhất và lập kịch bản thu mua, nắm giữ, chốt lời hoặc cơ cấu cắt lỗ cụ thể cho từng mã tài sản tôi đang nắm giữ.',
-      boiCanhThiTruongVN: {
-        trangThaiVnIndex: body.marketContext?.regime || 'Sideway',
-        vnIndex: body.marketContext?.vnIndex ?? null,
-        usdVnd: body.marketContext?.usdVnd ?? null,
-        giaVangTheGioiUsdOz: body.marketContext?.goldUsdPerOz ?? null,
-      },
-      tongHopDanhMuc: body.summary ?? {},
-      chiTietTaiSan: sanitizedAssets,
+  const promptInput = JSON.stringify({
+    cheDoPhanTich: modeDirective,
+    cauHoiCuTheCuaNhaDauTu:
+      userQuestion ||
+      'Hãy thống kê danh mục hiện tại, phân tích điểm yếu lớn nhất và lập kịch bản thu mua, nắm giữ, chốt lời hoặc cơ cấu cắt lỗ cụ thể cho từng mã tài sản tôi đang nắm giữ.',
+    boiCanhThiTruongVN: {
+      trangThaiVnIndex: body.marketContext?.regime || 'Sideway',
+      vnIndex: body.marketContext?.vnIndex ?? null,
+      usdVnd: body.marketContext?.usdVnd ?? null,
+      giaVangTheGioiUsdOz: body.marketContext?.goldUsdPerOz ?? null,
     },
-    null,
-    2
-  );
+    tongHopDanhMuc: body.summary ?? {},
+    chiTietTaiSan: sanitizedAssets,
+  });
 
   const aiResult = await runStructuredAiWithFallback(
     {
@@ -488,7 +484,9 @@ NGUYÊN TẮC BẮT BUỘC:
   );
 
   if (!aiResult.ok) {
-    return jsonResponse({ error: aiResult.error }, aiResult.status);
+    return jsonResponse({ error: aiResult.error }, aiResult.status, {
+      'X-AI-Pipeline': aiResult.attemptedTiers.join(' -> '),
+    });
   }
 
   return jsonResponse(
@@ -611,19 +609,15 @@ QUY TẮC BẮT BUỘC:
 5. Trong "disciplineNote", luôn nhấn mạnh kỷ luật quản trị vốn (giải ngân từng phần, không mua đuổi sát trần HOSE +7% / HNX +10%, tôn trọng điểm cắt lỗ) và khẳng định đây là gợi ý sàng lọc dựa trên dữ liệu định lượng phục vụ tham khảo, không cam kết lợi nhuận.
 6. Trả về JSON đúng schema.`;
 
-  const inputPayload = JSON.stringify(
-    {
-      chienLuocUuTien: styleDirective,
-      yeuCauBoSungCuaNhaDauTu:
-        userPrompt ||
-        'Lọc ra top mã cổ phiếu hợp lưu mạnh nhất phù hợp bối cảnh VN-Index hiện tại, nêu rõ vùng giá theo dõi, ngưỡng cắt lỗ và rủi ro phản biện.',
-      trangThaiThiTruong: body.regime || 'Sideway',
-      trongSoChamDiem: body.weights || {},
-      danhSachCoPhieuDaChamDiem: sanitizedStocks,
-    },
-    null,
-    2
-  );
+  const inputPayload = JSON.stringify({
+    chienLuocUuTien: styleDirective,
+    yeuCauBoSungCuaNhaDauTu:
+      userPrompt ||
+      'Lọc ra top mã cổ phiếu hợp lưu mạnh nhất phù hợp bối cảnh VN-Index hiện tại, nêu rõ vùng giá theo dõi, ngưỡng cắt lỗ và rủi ro phản biện.',
+    trangThaiThiTruong: body.regime || 'Sideway',
+    trongSoChamDiem: body.weights || {},
+    danhSachCoPhieuDaChamDiem: sanitizedStocks,
+  });
 
   const aiResult = await runStructuredAiWithFallback(
     {
@@ -636,7 +630,9 @@ QUY TẮC BẮT BUỘC:
   );
 
   if (!aiResult.ok) {
-    return jsonResponse({ error: aiResult.error }, aiResult.status);
+    return jsonResponse({ error: aiResult.error }, aiResult.status, {
+      'X-AI-Pipeline': aiResult.attemptedTiers.join(' -> '),
+    });
   }
 
   return jsonResponse(
@@ -723,21 +719,17 @@ Nhiệm vụ: Đọc dòng tin tức trực tuyến mới nhất từ các ngu�
 4. Trong disciplineNote, nhấn mạnh nguyên tắc "mua khi tin đồn tích lũy - kiểm chứng bằng dòng tiền, không FOMO mua đuổi giá trần khi tin tốt đã phản ánh xong" và khẳng định đây là dữ liệu tổng hợp định lượng phục vụ tham khảo, không cam kết lợi nhuận.
 5. Trả lời 100% tiếng Việt chuyên nghiệp, sắc sảo, đúng JSON schema.`;
 
-  const inputPayload = JSON.stringify(
-    {
-      trangThaiThiTruong: body.regime || 'Sideway',
-      nhomNganhTrongTam: focusSector === 'ALL' ? 'Toàn bộ 8 nhóm ngành chính' : focusSector,
-      yeuCauBoSung:
-        userFocus ||
-        'Tổng hợp tin tức nóng nhất hôm nay, chấm điểm tác động theo từng nhóm ngành và gợi ý mã CP tiêu biểu theo từng nhóm.',
-      diemTamLyTinTucThiTruong: liveNews.marketSentimentScore,
-      diemTinTucTheoNganh: Object.values(liveNews.sectorImpacts),
-      tinTucMoiNhatTuNguonTinCay: topHeadlinesForAi,
-      roCoPhieuDaCapNhatDiemTinTuc: sanitizedStocks,
-    },
-    null,
-    2
-  );
+  const inputPayload = JSON.stringify({
+    trangThaiThiTruong: body.regime || 'Sideway',
+    nhomNganhTrongTam: focusSector === 'ALL' ? 'Toàn bộ 8 nhóm ngành chính' : focusSector,
+    yeuCauBoSung:
+      userFocus ||
+      'Tổng hợp tin tức nóng nhất hôm nay, chấm điểm tác động theo từng nhóm ngành và gợi ý mã CP tiêu biểu theo từng nhóm.',
+    diemTamLyTinTucThiTruong: liveNews.marketSentimentScore,
+    diemTinTucTheoNganh: Object.values(liveNews.sectorImpacts),
+    tinTucMoiNhatTuNguonTinCay: topHeadlinesForAi,
+    roCoPhieuDaCapNhatDiemTinTuc: sanitizedStocks,
+  });
 
   const aiResult = await runStructuredAiWithFallback(
     {
@@ -750,7 +742,9 @@ Nhiệm vụ: Đọc dòng tin tức trực tuyến mới nhất từ các ngu�
   );
 
   if (!aiResult.ok) {
-    return jsonResponse({ error: aiResult.error }, aiResult.status);
+    return jsonResponse({ error: aiResult.error }, aiResult.status, {
+      'X-AI-Pipeline': aiResult.attemptedTiers.join(' -> '),
+    });
   }
 
   return jsonResponse(
@@ -799,31 +793,27 @@ Nhiệm vụ: Đọc trực tiếp các bài báo mới nhất từ các nguồn
 4. Trong disciplineNote, nhấn mạnh nguyên tắc quản trị vốn và lưu ý đây là phân tích định lượng phục vụ tham khảo, không cam kết lợi nhuận.
 5. Trả lời 100% tiếng Việt chuyên nghiệp, đúng JSON schema.`;
 
-  const inputPayload = JSON.stringify(
-    {
-      maCoPhieu: ticker,
-      tenDoanhNghiep: tickerNews.companyName,
-      san: tickerNews.exchange,
-      giaHienTaiVnd: body.stockMetrics?.price || tickerNews.price,
-      bienDongPhienPct: body.stockMetrics?.changePct ?? tickerNews.changePct,
-      trangThaiVnIndex: body.regime || 'Sideway',
-      chiSoKyThuatVaDiemHopLuu: body.stockMetrics || null,
-      diemTinTucTuDong: {
-        sentimentScore: tickerNews.sentimentScore,
-        scoreDelta: tickerNews.scoreDelta,
-      },
-      danhSachTinTucMoiNhatVeMaNay: tickerNews.articles.slice(0, 18).map((a) => ({
-        source: a.source,
-        publishedAt: a.publishedAt,
-        title: a.title,
-        sentiment: a.sentiment,
-        score: a.sentimentScore,
-        signals: a.matchedSignals,
-      })),
+  const inputPayload = JSON.stringify({
+    maCoPhieu: ticker,
+    tenDoanhNghiep: tickerNews.companyName,
+    san: tickerNews.exchange,
+    giaHienTaiVnd: body.stockMetrics?.price || tickerNews.price,
+    bienDongPhienPct: body.stockMetrics?.changePct ?? tickerNews.changePct,
+    trangThaiVnIndex: body.regime || 'Sideway',
+    chiSoKyThuatVaDiemHopLuu: body.stockMetrics || null,
+    diemTinTucTuDong: {
+      sentimentScore: tickerNews.sentimentScore,
+      scoreDelta: tickerNews.scoreDelta,
     },
-    null,
-    2
-  );
+    danhSachTinTucMoiNhatVeMaNay: tickerNews.articles.slice(0, 18).map((a) => ({
+      source: a.source,
+      publishedAt: a.publishedAt,
+      title: a.title,
+      sentiment: a.sentiment,
+      score: a.sentimentScore,
+      signals: a.matchedSignals,
+    })),
+  });
 
   const aiResult = await runStructuredAiWithFallback(
     {
@@ -836,7 +826,9 @@ Nhiệm vụ: Đọc trực tiếp các bài báo mới nhất từ các nguồn
   );
 
   if (!aiResult.ok) {
-    return jsonResponse({ error: aiResult.error }, aiResult.status);
+    return jsonResponse({ error: aiResult.error }, aiResult.status, {
+      'X-AI-Pipeline': aiResult.attemptedTiers.join(' -> '),
+    });
   }
 
   return jsonResponse(

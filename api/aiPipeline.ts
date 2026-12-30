@@ -54,10 +54,12 @@ export interface StructuredAiFailure {
 
 const DEFAULT_CF_PRIMARY_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
+const GROQ_RATE_LIMIT_FALLBACK_MODEL = 'llama-3.1-8b-instant';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const TIER1_TIMEOUT_MS = 18000;
-const TIER2_TIMEOUT_MS = 15000;
+const TIER1_TIMEOUT_MS = 28000;
+const TIER2_TIMEOUT_MS = 22000;
+const MAX_OUTPUT_TOKENS = 6144;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -83,6 +85,27 @@ function isValidSecret(raw: string | undefined, placeholder: string): string | n
   return val;
 }
 
+function tryJsonParseObject(text: string): Record<string, unknown> | null {
+  try {
+    const parsed = JSON.parse(text);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Try stripping trailing commas before } or ] (common LLM quirk)
+    try {
+      const noTrailingCommas = text.replace(/,\s*([}\]])/g, '$1');
+      const parsed = JSON.parse(noTrailingCommas);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 /**
  * Extracts and parses a JSON object from either an already-parsed object
  * or an LLM text string (handling optional markdown code fences or stray wrapper text).
@@ -102,32 +125,165 @@ function parseStructuredJson(raw: unknown): Record<string, unknown> | null {
     cleaned = fenceMatch[1].trim();
   }
 
-  try {
-    const parsed = JSON.parse(cleaned);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Attempt extracting the outermost balanced JSON object
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      try {
-        const sliced = JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
-        if (sliced && typeof sliced === 'object' && !Array.isArray(sliced)) {
-          return sliced as Record<string, unknown>;
-        }
-      } catch {
-        return null;
-      }
-    }
+  const direct = tryJsonParseObject(cleaned);
+  if (direct) return direct;
+
+  // Attempt extracting the outermost JSON object
+  const firstBrace = cleaned.indexOf('{');
+  const lastBrace = cleaned.lastIndexOf('}');
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    return tryJsonParseObject(cleaned.slice(firstBrace, lastBrace + 1));
   }
   return null;
 }
 
+function normalizeToken(str: string): string {
+  return str
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'D')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function parseFlexibleNumber(value: unknown): number | null {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  // Handle "62/100" -> 62
+  const fractionMatch = trimmed.match(/^([+-]?\d+(?:[.,]\d+)?)\s*\/\s*\d+/);
+  if (fractionMatch) {
+    const n = Number(fractionMatch[1].replace(',', '.'));
+    if (Number.isFinite(n)) return n;
+  }
+
+  // Strip commas when used as thousands separators, plus %, VND, spaces
+  const cleaned = trimmed.replace(/,/g, '').replace(/%/g, '').trim();
+  const direct = Number(cleaned);
+  if (Number.isFinite(direct)) return direct;
+
+  // Extract first signed number anywhere in string (e.g. "-47.49% (lỗ sâu)" -> -47.49)
+  const numMatch = cleaned.match(/[+-]?\d+(?:\.\d+)?/);
+  if (numMatch) {
+    const n = Number(numMatch[0]);
+    if (Number.isFinite(n)) return n;
+  }
+  return null;
+}
+
+function resolveEnumValue(raw: string, allowed: string[], allowFallback: boolean): string | null {
+  if (allowed.includes(raw)) return raw;
+
+  const norm = normalizeToken(raw);
+  if (allowed.includes(norm)) return norm;
+
+  // Direct prefix or contains match (e.g., "CO_CAU" -> "CO_CAU_CAT_LO", "MUA_THEM" -> "MUA_THEM_TICH_LUY")
+  for (const candidate of allowed) {
+    if (candidate.startsWith(norm) || norm.startsWith(candidate) || candidate.includes(norm)) {
+      return candidate;
+    }
+  }
+
+  // Common semantic aliases emitted by open-weight models
+  const aliasMap: Record<string, string[]> = {
+    // riskLevel / severity
+    THAP: ['LOW', 'AN_TOAN', 'SAFE', 'NHE'],
+    TRUNG_BINH: ['MEDIUM', 'MODERATE', 'VUA', 'NEUTRAL'],
+    CAO: ['HIGH', 'NGUY_HIEM', 'MANH', 'CRITICAL'],
+    RAT_CAO: ['VERY_HIGH', 'EXTREME', 'CRITICAL', 'KHAN_CAP'],
+    LUU_Y: ['LOW', 'THAP', 'NOTE', 'INFO', 'CANH_BAO_NHE'],
+    // stance
+    MUA_THEM_TICH_LUY: ['MUA', 'MUA_THEM', 'TICH_LUY', 'BUY', 'ACCUMULATE'],
+    TRUNG_BINH_GIA_CO_DIEU_KIEN: ['TRUNG_BINH_GIA', 'DCA', 'BINH_QUAN_GIA', 'AVERAGE_DOWN'],
+    NAM_GIU_THEO_DOI: ['NAM_GIU', 'GIU', 'THEO_DOI', 'HOLD', 'WATCH'],
+    CHOT_LOI_TUNG_PHAN: ['CHOT_LOI', 'TAKE_PROFIT', 'BAN_CHOT_LOI', 'TRIM'],
+    CO_CAU_CAT_LO: ['CO_CAU', 'CAT_LO', 'GIAM_TY_TRONG', 'BAN', 'CUT_LOSS', 'REDUCE', 'SELL'],
+    // priorityLevel
+    UU_TIEN_1: ['HIGH', 'UU_TIEN', 'UU_TIEN_CAO', 'PRIORITY_1', 'TOP', 'BUY'],
+    THEO_DOI_SAT: ['WATCH', 'THEO_DOI', 'MEDIUM', 'HOLD'],
+    TICH_LUY: ['ACCUMULATE', 'DCA', 'MUA_TICH_LUY'],
+    // news sentiment / verdict
+    TICH_CUC: ['POSITIVE', 'BULLISH', 'TOT'],
+    TIEU_CUC: ['NEGATIVE', 'BEARISH', 'XAU'],
+    TRUNG_TINH: ['NEUTRAL', 'MIXED', 'TRUNG_LAP'],
+    UU_TIEN_THEO_DOI: ['BUY', 'STRONG_WATCH', 'TICH_CUC'],
+    THEO_DOI_THEM: ['WATCH', 'HOLD', 'TRUNG_TINH'],
+    THAN_TRONG: ['CAUTION', 'AVOID', 'SELL', 'TIEU_CUC'],
+  };
+
+  for (const candidate of allowed) {
+    const aliases = aliasMap[candidate];
+    if (aliases && aliases.some((a) => norm === a || norm.includes(a))) {
+      return candidate;
+    }
+  }
+
+  if (allowFallback) {
+    // Pick a neutral/middle option if available, otherwise first allowed value
+    const preferredNeutral = allowed.find(
+      (x) =>
+        x === 'TRUNG_BINH' ||
+        x === 'NAM_GIU_THEO_DOI' ||
+        x === 'THEO_DOI_SAT' ||
+        x === 'THEO_DOI_THEM' ||
+        x === 'TRUNG_TINH' ||
+        x === 'LUU_Y'
+    );
+    return preferredNeutral || allowed[0];
+  }
+
+  return null;
+}
+
+function buildSchemaDefault(schema: JsonSchemaSpec): unknown {
+  if (schema.type === 'string') {
+    if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+      return resolveEnumValue('', schema.enum, true) || schema.enum[0];
+    }
+    return '';
+  }
+  if (schema.type === 'number' || schema.type === 'integer') return 0;
+  if (schema.type === 'boolean') return false;
+  if (schema.type === 'array') return [];
+  if (schema.type === 'object') {
+    const obj: Record<string, unknown> = {};
+    if (schema.properties) {
+      for (const [k, propSchema] of Object.entries(schema.properties)) {
+        if (!schema.required || schema.required.includes(k)) {
+          obj[k] = buildSchemaDefault(propSchema);
+        }
+      }
+    }
+    return obj;
+  }
+  return null;
+}
+
+function coerceToString(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value.map(coerceToString).filter(Boolean).join('; ');
+  }
+  if (value && typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>)
+      .map(coerceToString)
+      .filter(Boolean)
+      .join(': ');
+  }
+  return '';
+}
+
 /**
- * Recursively validates and lightly coerces JSON output against our strict endpoint schema
- * so open-weight models (Workers AI / Groq) never break frontend rendering with missing fields or wrong types.
+ * Recursively validates and resiliently normalizes JSON output against our strict endpoint schema
+ * so open-weight models (Workers AI / Groq) never fail over minor formatting quirks like "47.5%",
+ * enum aliases, or omitted secondary fields, while guaranteeing 100% frontend contract integrity.
  */
 function validateAndNormalizeAgainstSchema(
   value: unknown,
@@ -143,14 +299,27 @@ function validateAndNormalizeAgainstSchema(
     const inputObj = value as Record<string, unknown>;
     const outObj: Record<string, unknown> = { ...inputObj };
 
+    // At root level, verify the model actually produced recognizable schema keys (at least 2 matching keys)
+    if (path === '$' && schema.properties) {
+      const expectedKeys = Object.keys(schema.properties);
+      const matchedKeys = expectedKeys.filter(
+        (k) => inputObj[k] !== undefined && inputObj[k] !== null && inputObj[k] !== ''
+      );
+      if (matchedKeys.length < Math.min(2, expectedKeys.length)) {
+        return {
+          ok: false,
+          reason: `JSON thiếu hầu hết các trường chính (chỉ khớp ${matchedKeys.length}/${expectedKeys.length})`,
+        };
+      }
+    }
+
     if (Array.isArray(schema.required)) {
       for (const reqKey of schema.required) {
         const propSchema = schema.properties?.[reqKey];
-        const rawProp = inputObj[reqKey];
+        const rawProp = outObj[reqKey];
         if (rawProp === undefined || rawProp === null) {
-          // For nested string leaf fields without enum, fill safe fallback instead of discarding whole response
-          if (path !== '$' && propSchema?.type === 'string' && !propSchema.enum) {
-            outObj[reqKey] = '';
+          if (propSchema) {
+            outObj[reqKey] = buildSchemaDefault(propSchema);
             continue;
           }
           return { ok: false, reason: `Thiếu trường bắt buộc ${path}.${reqKey}` };
@@ -166,7 +335,14 @@ function validateAndNormalizeAgainstSchema(
             propSchema,
             `${path}.${propKey}`
           );
-          if (!check.ok) return check;
+          if (!check.ok) {
+            // For non-root nested fields, fall back to safe default rather than discarding a whole valid report
+            if (path !== '$') {
+              outObj[propKey] = buildSchemaDefault(propSchema);
+              continue;
+            }
+            return check;
+          }
           outObj[propKey] = check.value;
         }
       }
@@ -175,22 +351,30 @@ function validateAndNormalizeAgainstSchema(
   }
 
   if (expectedType === 'array') {
-    if (!Array.isArray(value)) {
+    const arr = Array.isArray(value)
+      ? value
+      : value !== null && value !== undefined && typeof value === 'object'
+        ? [value]
+        : null;
+    if (!arr) {
       return { ok: false, reason: `${path} phải là array` };
     }
-    if (!schema.items) return { ok: true, value };
+    if (!schema.items) return { ok: true, value: arr };
     const normalizedItems: unknown[] = [];
-    for (let i = 0; i < value.length; i += 1) {
-      const itemCheck = validateAndNormalizeAgainstSchema(value[i], schema.items, `${path}[${i}]`);
-      if (!itemCheck.ok) return itemCheck;
+    for (let i = 0; i < arr.length; i += 1) {
+      const itemCheck = validateAndNormalizeAgainstSchema(arr[i], schema.items, `${path}[${i}]`);
+      if (!itemCheck.ok) {
+        // Skip malformed individual item if others succeed, rather than failing entire response
+        continue;
+      }
       normalizedItems.push(itemCheck.value);
     }
     return { ok: true, value: normalizedItems };
   }
 
   if (expectedType === 'number' || expectedType === 'integer') {
-    let num = typeof value === 'number' ? value : Number(String(value).replace(/,/g, '').trim());
-    if (!Number.isFinite(num)) {
+    let num = parseFlexibleNumber(value);
+    if (num === null) {
       return { ok: false, reason: `${path} phải là số hợp lệ` };
     }
     if (expectedType === 'integer') num = Math.round(num);
@@ -199,24 +383,17 @@ function validateAndNormalizeAgainstSchema(
 
   if (expectedType === 'boolean') {
     if (typeof value === 'boolean') return { ok: true, value };
-    if (value === 'true') return { ok: true, value: true };
-    if (value === 'false') return { ok: true, value: false };
+    if (value === 'true' || value === 1) return { ok: true, value: true };
+    if (value === 'false' || value === 0) return { ok: true, value: false };
     return { ok: false, reason: `${path} phải là boolean` };
   }
 
   if (expectedType === 'string') {
-    const str = typeof value === 'string' ? value : String(value);
-    if (Array.isArray(schema.enum) && schema.enum.length > 0 && !schema.enum.includes(str)) {
-      const normalizedEnum = str
-        .trim()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .replace(/đ/gi, 'D')
-        .toUpperCase()
-        .replace(/[^A-Z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '');
-      if (schema.enum.includes(normalizedEnum)) {
-        return { ok: true, value: normalizedEnum };
+    const str = coerceToString(value);
+    if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+      const resolved = resolveEnumValue(str, schema.enum, true);
+      if (resolved) {
+        return { ok: true, value: resolved };
       }
       return {
         ok: false,
@@ -234,7 +411,9 @@ function buildStrictJsonSystemPrompt(systemInstruction: string, schema: JsonSche
 
 YÊU CẦU ĐỊNH DẠNG JSON NGHIÊM NGẶT (BẮT BUỘC TUÂN THỦ):
 - Chỉ trả về DUY NHẤT một đối tượng JSON hợp lệ (không thêm lời giải thích, không bọc markdown \`\`\`json).
-- Đảm bảo có ĐẦY ĐỦ tất cả các khóa bắt buộc, đúng tên trường, đúng kiểu dữ liệu (string/number/array/object) và đúng giá trị enum theo JSON Schema dưới đây:
+- Mọi trường kiểu "number" phải là SỐ THUẦN JSON (ví dụ: -47.49, 62, không thêm dấu % hay /100).
+- Viết súc tích, thực chiến (mỗi trường chuỗi 1-2 câu gọn rõ) để JSON hoàn chỉnh 100%, không bị cắt giữa chừng.
+- Đảm bảo có đầy đủ khóa bắt buộc, đúng kiểu dữ liệu và đúng giá trị enum theo JSON Schema sau:
 ${JSON.stringify(schema)}`;
 }
 
@@ -271,25 +450,39 @@ async function runTier1CloudflareWorkersAi(
   const model = (env.CF_AI_MODEL || '').trim() || DEFAULT_CF_PRIMARY_MODEL;
   const strictSystemPrompt = buildStrictJsonSystemPrompt(req.systemInstruction, req.schema);
 
+  const callCfAi = async (useJsonFormat: boolean) => {
+    const inputs: Record<string, unknown> = {
+      messages: [
+        { role: 'system', content: strictSystemPrompt },
+        { role: 'user', content: req.input },
+      ],
+      max_tokens: MAX_OUTPUT_TOKENS,
+      temperature: 0.2,
+    };
+    if (useJsonFormat) {
+      inputs.response_format = { type: 'json_object' };
+    }
+    return withTimeout(env.AI!.run(model, inputs), TIER1_TIMEOUT_MS, 'Cloudflare Workers AI');
+  };
+
   try {
-    const rawRes = await withTimeout(
-      env.AI.run(model, {
-        messages: [
-          { role: 'system', content: strictSystemPrompt },
-          { role: 'user', content: req.input },
-        ],
-        max_tokens: 4096,
-        temperature: 0.2,
-        response_format: { type: 'json_object' },
-      }),
-      TIER1_TIMEOUT_MS,
-      'Cloudflare Workers AI'
-    );
+    let rawRes: unknown;
+    try {
+      rawRes = await callCfAi(true);
+    } catch (firstErr) {
+      const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+      // If timeout, do not waste another 28s retrying Tier 1 — fall back quickly to Groq
+      if (firstMsg.includes('timeout')) {
+        throw firstErr;
+      }
+      // Retry once without response_format in case the model/binding rejects json_object
+      rawRes = await callCfAi(false);
+    }
 
     const payload = extractCloudflareAiOutput(rawRes);
     const parsed = parseStructuredJson(payload);
     if (!parsed) {
-      return { ok: false, reason: `${model}: JSON không hợp lệ` };
+      return { ok: false, reason: `${model}: JSON không hợp lệ hoặc bị cắt` };
     }
 
     const validated = validateAndNormalizeAgainstSchema(parsed, req.schema);
@@ -311,6 +504,50 @@ async function runTier1CloudflareWorkersAi(
   }
 }
 
+async function callGroqOnce(
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userInput: string,
+  useJsonFormat: boolean
+): Promise<
+  | { ok: true; content: string }
+  | { ok: false; status: number; errText: string }
+> {
+  const payload: Record<string, unknown> = {
+    model,
+    temperature: 0.2,
+    max_completion_tokens: MAX_OUTPUT_TOKENS,
+    messages: [
+      { role: 'system', content: systemPrompt },
+      { role: 'user', content: userInput },
+    ],
+  };
+  if (useJsonFormat) {
+    payload.response_format = { type: 'json_object' };
+  }
+
+  const resp = await fetch(GROQ_CHAT_COMPLETIONS_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(TIER2_TIMEOUT_MS),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    return { ok: false, status: resp.status, errText };
+  }
+
+  const body = (await resp.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  return { ok: true, content: body?.choices?.[0]?.message?.content || '' };
+}
+
 async function runTier2GroqApi(
   req: StructuredAiRequest,
   env: AiPipelineEnv
@@ -327,64 +564,70 @@ async function runTier2GroqApi(
     };
   }
 
-  const model = (env.GROQ_MODEL || '').trim() || DEFAULT_GROQ_MODEL;
+  const primaryModel = (env.GROQ_MODEL || '').trim() || DEFAULT_GROQ_MODEL;
   const strictSystemPrompt = buildStrictJsonSystemPrompt(req.systemInstruction, req.schema);
 
+  const attempts: Array<{ model: string; useJsonFormat: boolean }> = [
+    { model: primaryModel, useJsonFormat: true },
+  ];
+
+  let lastStatus = 502;
+  let lastReason = 'Groq không phản hồi';
+
   try {
-    const resp = await fetch(GROQ_CHAT_COMPLETIONS_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
+    for (let i = 0; i < attempts.length; i += 1) {
+      const { model, useJsonFormat } = attempts[i];
+      const res = await callGroqOnce(apiKey, model, strictSystemPrompt, req.input, useJsonFormat);
+
+      if (!res.ok) {
+        lastStatus = res.status;
+        lastReason = `Groq(${model}) HTTP ${res.status}: ${res.errText.slice(0, 120)}`;
+
+        // If Groq json_object validation tripped (HTTP 400 json_validate_failed), retry same model without response_format
+        if (res.status === 400 && useJsonFormat) {
+          attempts.push({ model, useJsonFormat: false });
+          continue;
+        }
+        // If primary 70B hits free-tier TPM/request-size limit (413/429), try fast 8B fallback on Groq
+        if (
+          (res.status === 413 || res.status === 429) &&
+          model !== GROQ_RATE_LIMIT_FALLBACK_MODEL &&
+          !attempts.some((a) => a.model === GROQ_RATE_LIMIT_FALLBACK_MODEL)
+        ) {
+          attempts.push({ model: GROQ_RATE_LIMIT_FALLBACK_MODEL, useJsonFormat: true });
+          continue;
+        }
+        continue;
+      }
+
+      const parsed = parseStructuredJson(res.content);
+      if (!parsed) {
+        lastStatus = 502;
+        lastReason = `Groq(${model}) không trả về JSON hợp lệ`;
+        if (useJsonFormat) {
+          attempts.push({ model, useJsonFormat: false });
+        }
+        continue;
+      }
+
+      const validated = validateAndNormalizeAgainstSchema(parsed, req.schema);
+      if (!validated.ok) {
+        lastStatus = 502;
+        lastReason = `Groq(${model}) sai cấu trúc schema: ${validated.reason}`;
+        continue;
+      }
+
+      return {
+        ok: true,
+        data: validated.value as Record<string, unknown>,
         model,
-        temperature: 0.2,
-        max_tokens: 4096,
-        response_format: { type: 'json_object' },
-        messages: [
-          { role: 'system', content: strictSystemPrompt },
-          { role: 'user', content: req.input },
-        ],
-      }),
-      signal: AbortSignal.timeout(TIER2_TIMEOUT_MS),
-    });
-
-    if (!resp.ok) {
-      const errText = await resp.text().catch(() => '');
-      return {
-        ok: false,
-        status: resp.status,
-        reason: `Groq HTTP ${resp.status}: ${errText.slice(0, 140)}`,
-      };
-    }
-
-    const body = (await resp.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = body?.choices?.[0]?.message?.content;
-    const parsed = parseStructuredJson(content);
-    if (!parsed) {
-      return {
-        ok: false,
-        status: 502,
-        reason: 'Groq không trả về đối tượng JSON hợp lệ',
-      };
-    }
-
-    const validated = validateAndNormalizeAgainstSchema(parsed, req.schema);
-    if (!validated.ok) {
-      return {
-        ok: false,
-        status: 502,
-        reason: `Groq sai cấu trúc schema: ${validated.reason}`,
       };
     }
 
     return {
-      ok: true,
-      data: validated.value as Record<string, unknown>,
-      model,
+      ok: false,
+      status: lastStatus,
+      reason: lastReason,
     };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -468,7 +711,7 @@ async function runTier3GeminiApi(
     return {
       ok: false,
       status: Number.isFinite(status) && status >= 400 ? status : 502,
-      reason: msg.slice(0, 160),
+      reason: msg.slice(0, 140),
     };
   }
 }
@@ -502,7 +745,7 @@ export async function runStructuredAiWithFallback<
   if (!t1.skipped) {
     configuredTierCount += 1;
     attemptedTiers.push('tier1:cf-ai:failed');
-    tierDiagnostics.push(`Tầng 1 (Workers AI): ${t1.reason}`);
+    tierDiagnostics.push(`T1(WorkersAI): ${t1.reason}`);
     console.warn(`[AI Pipeline][${req.taskName}] Tier 1 (Workers AI) failed -> falling back to Tier 2:`, t1.reason);
   } else {
     attemptedTiers.push('tier1:cf-ai:skipped');
@@ -524,7 +767,7 @@ export async function runStructuredAiWithFallback<
     configuredTierCount += 1;
     if (t2.status) lastHttpStatus = t2.status;
     attemptedTiers.push('tier2:groq:failed');
-    tierDiagnostics.push(`Tầng 2 (Groq): ${t2.reason}`);
+    tierDiagnostics.push(`T2(Groq): ${t2.reason}`);
     console.warn(`[AI Pipeline][${req.taskName}] Tier 2 (Groq) failed -> falling back to Tier 3:`, t2.reason);
   } else {
     attemptedTiers.push('tier2:groq:skipped');
@@ -546,7 +789,7 @@ export async function runStructuredAiWithFallback<
     configuredTierCount += 1;
     if (t3.status) lastHttpStatus = t3.status;
     attemptedTiers.push('tier3:gemini:failed');
-    tierDiagnostics.push(`Tầng 3 (Gemini): ${t3.reason}`);
+    tierDiagnostics.push(`T3(Gemini): ${t3.reason}`);
     console.error(`[AI Pipeline][${req.taskName}] Tier 3 (Gemini) failed:`, t3.reason);
   } else {
     attemptedTiers.push('tier3:gemini:skipped');
@@ -562,7 +805,7 @@ export async function runStructuredAiWithFallback<
     };
   }
 
-  if (lastHttpStatus === 429) {
+  if (lastHttpStatus === 429 && tierDiagnostics.every((d) => d.includes('429'))) {
     return {
       ok: false,
       status: 429,
@@ -572,10 +815,11 @@ export async function runStructuredAiWithFallback<
     };
   }
 
+  const combinedDiag = tierDiagnostics.map((d) => d.slice(0, 120)).join(' | ');
   return {
     ok: false,
-    status: lastHttpStatus >= 400 && lastHttpStatus < 500 ? lastHttpStatus : 502,
+    status: 502,
     attemptedTiers,
-    error: `Không thể hoàn tất phân tích AI qua hệ thống dự phòng 3 tầng lúc này (${tierDiagnostics.slice(-1)[0]?.slice(0, 140) || 'Lỗi kết nối'}).`,
+    error: `Không thể hoàn tất phân tích AI qua hệ thống dự phòng 3 tầng lúc này (${combinedDiag || 'Lỗi kết nối'}).`,
   };
 }
