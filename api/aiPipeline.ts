@@ -43,6 +43,7 @@ export interface StructuredAiSuccess<T = Record<string, unknown>> {
   provider: AiTierProvider;
   model: string;
   attemptedTiers: string[];
+  fallbackReasons?: string[];
 }
 
 export interface StructuredAiFailure {
@@ -59,7 +60,8 @@ const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const TIER1_TIMEOUT_MS = 28000;
 const TIER2_TIMEOUT_MS = 22000;
-const MAX_OUTPUT_TOKENS = 6144;
+const TIER1_MAX_OUTPUT_TOKENS = 4096;
+const TIER2_MAX_OUTPUT_TOKENS = 6144;
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -453,39 +455,30 @@ async function runTier1CloudflareWorkersAi(
   const model = (env.CF_AI_MODEL || '').trim() || DEFAULT_CF_PRIMARY_MODEL;
   const strictSystemPrompt = buildStrictJsonSystemPrompt(req.systemInstruction, req.schema);
 
-  const callCfAi = async (useJsonFormat: boolean) => {
-    const inputs: Record<string, unknown> = {
-      messages: [
-        { role: 'system', content: strictSystemPrompt },
-        { role: 'user', content: req.input },
-      ],
-      max_tokens: MAX_OUTPUT_TOKENS,
-      temperature: 0.2,
-    };
-    if (useJsonFormat) {
-      inputs.response_format = { type: 'json_object' };
-    }
-    return withTimeout(env.AI!.run(model, inputs), TIER1_TIMEOUT_MS, 'Cloudflare Workers AI');
-  };
-
   try {
-    let rawRes: unknown;
-    try {
-      rawRes = await callCfAi(true);
-    } catch (firstErr) {
-      const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-      // If timeout, do not waste another 28s retrying Tier 1 — fall back quickly to Groq
-      if (firstMsg.includes('timeout')) {
-        throw firstErr;
-      }
-      // Retry once without response_format in case the model/binding rejects json_object
-      rawRes = await callCfAi(false);
-    }
+    // Run directly on native fp8-fast without response_format:{type:'json_object'},
+    // which avoids Workers AI's internal @cf/meta/llama-3.3-70b-json redirect that can return empty/slow responses.
+    const rawRes = await withTimeout(
+      env.AI.run(model, {
+        messages: [
+          { role: 'system', content: strictSystemPrompt },
+          { role: 'user', content: req.input },
+        ],
+        max_tokens: TIER1_MAX_OUTPUT_TOKENS,
+        temperature: 0.2,
+      }),
+      TIER1_TIMEOUT_MS,
+      'Cloudflare Workers AI'
+    );
 
     const payload = extractCloudflareAiOutput(rawRes);
     const parsed = parseStructuredJson(payload);
     if (!parsed) {
-      return { ok: false, reason: `${model}: JSON không hợp lệ hoặc bị cắt` };
+      const preview =
+        typeof payload === 'string'
+          ? payload.slice(0, 60).replace(/\s+/g, ' ')
+          : typeof payload;
+      return { ok: false, reason: `${model}: invalid-json (${preview || 'empty'})` };
     }
 
     const validated = validateAndNormalizeAgainstSchema(parsed, req.schema);
@@ -520,7 +513,7 @@ async function callGroqOnce(
   const payload: Record<string, unknown> = {
     model,
     temperature: 0.2,
-    max_completion_tokens: MAX_OUTPUT_TOKENS,
+    max_completion_tokens: TIER2_MAX_OUTPUT_TOKENS,
     messages: [
       { role: 'system', content: systemPrompt },
       { role: 'user', content: userInput },
@@ -780,6 +773,7 @@ export async function runStructuredAiWithFallback<
       provider: 'groq',
       model: t2.model,
       attemptedTiers,
+      fallbackReasons: tierDiagnostics.length > 0 ? tierDiagnostics : undefined,
     };
   }
   if (!t2.skipped) {
@@ -802,6 +796,7 @@ export async function runStructuredAiWithFallback<
       provider: 'gemini',
       model: t3.model,
       attemptedTiers,
+      fallbackReasons: tierDiagnostics.length > 0 ? tierDiagnostics : undefined,
     };
   }
   if (!t3.skipped) {

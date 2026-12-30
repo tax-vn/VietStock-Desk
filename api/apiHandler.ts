@@ -70,12 +70,32 @@ async function parseJsonBody<T>(
   }
 }
 
-function buildAiTierHeaders(provider: string, model: string, attemptedTiers: string[]): Record<string, string> {
-  return {
+function sanitizeAsciiHeader(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/gi, 'd')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 220);
+}
+
+function buildAiTierHeaders(
+  provider: string,
+  model: string,
+  attemptedTiers: string[],
+  fallbackReasons?: string[]
+): Record<string, string> {
+  const headers: Record<string, string> = {
     'X-AI-Provider': provider,
     'X-AI-Model': model,
     'X-AI-Pipeline': attemptedTiers.join(' -> '),
   };
+  if (fallbackReasons && fallbackReasons.length > 0) {
+    headers['X-AI-Fallback-Reason'] = sanitizeAsciiHeader(fallbackReasons.join(' | '));
+  }
+  return headers;
 }
 
 const WEALTH_REVIEW_SCHEMA = {
@@ -445,7 +465,7 @@ Nhiệm vụ: Phân tích, thống kê số liệu thực tế và lập kịch 
 
 NGUYÊN TẮC BẮT BUỘC:
 1. Trả lời 100% bằng tiếng Việt sắc sảo, thực chiến, trích dẫn đúng số liệu thực tế (Giá TB, Giá TT, % Lãi/Lỗ, Tỷ trọng %) từ danh mục người dùng gửi lên.
-2. Trong "portfolioStats": thống kê chính xác số mã đang lãi (winnerCount), số mã đang lỗ (loserCount), mã chiếm tỷ trọng lớn nhất (maxConcentrationCode, maxConcentrationPct), số mã đang lỗ sâu >= 15% cần ưu tiên xử lý (deepLossAlertCount), và nhận xét thống kê ngắn gọn.
+2. Trong "portfolioStats": thống kê chính xác số mã đang lãi (winnerCount), số mã đang lỗ (loserCount), mã chiếm tỷ trọng lớn nhất (maxConcentrationCode, maxConcentrationPct), số mã đang lỗ sâu >= 15% cần ưu tiên xử lý (deepLossAlertCount), và nhận xét thống kê ngắn gọn. Đồng thời chấm "diversificationScore" là SỐ NGUYÊN theo thang điểm từ 0 đến 100 (ví dụ: 45, 62, 78 — tuyệt đối KHÔNG chấm thang 1-10).
 3. Trong "assetActionPlans": BẮT BUỘC phải có 1 mục xử lý riêng cho MỖI MÃ trong mảng "chiTietTaiSan" (không bỏ sót mã nào, giữ đúng "code", "currentPnlPct", "weightPct"). Với mỗi mã hãy đưa ra kịch bản định lượng tham khảo cụ thể bằng vùng giá VNĐ dựa trên Giá TB và Giá TT hiện tại:
    - "stance": chọn 1 trong 5 trạng thái ('MUA_THEM_TICH_LUY', 'TRUNG_BINH_GIA_CO_DIEU_KIEN', 'NAM_GIU_THEO_DOI', 'CHOT_LOI_TUNG_PHAN', 'CO_CAU_CAT_LO').
    - "actionLabel": nhãn hành động tiếng Việt ngắn gọn (VD: "Cơ cấu giảm tỷ trọng khi hồi", "Trung bình giá có điều kiện", "Tích lũy từng phần", "Chốt lời từng phần", "Nắm giữ theo dõi").
@@ -496,7 +516,7 @@ NGUYÊN TẮC BẮT BUỘC:
       ...aiResult.data,
     },
     200,
-    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers, aiResult.fallbackReasons)
   );
 }
 
@@ -642,7 +662,7 @@ QUY TẮC BẮT BUỘC:
       ...aiResult.data,
     },
     200,
-    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers, aiResult.fallbackReasons)
   );
 }
 
@@ -753,7 +773,7 @@ Nhiệm vụ: Đọc dòng tin tức trực tuyến mới nhất từ các ngu�
       ...aiResult.data,
     },
     200,
-    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers, aiResult.fallbackReasons)
   );
 }
 
@@ -839,7 +859,7 @@ Nhiệm vụ: Đọc trực tiếp các bài báo mới nhất từ các nguồn
       ...aiResult.data,
     },
     200,
-    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers)
+    buildAiTierHeaders(aiResult.provider, aiResult.model, aiResult.attemptedTiers, aiResult.fallbackReasons)
   );
 }
 
