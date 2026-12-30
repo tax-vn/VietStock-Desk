@@ -53,8 +53,8 @@ export interface StructuredAiFailure {
 }
 
 const DEFAULT_CF_PRIMARY_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const DEFAULT_GROQ_MODEL = 'llama-3.3-70b-versatile';
-const GROQ_RATE_LIMIT_FALLBACK_MODEL = 'llama-3.1-8b-instant';
+const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
+const GROQ_FALLBACK_MODEL = 'openai/gpt-oss-20b';
 const DEFAULT_GEMINI_MODEL = 'gemini-helium';
 const GROQ_CHAT_COMPLETIONS_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const TIER1_TIMEOUT_MS = 28000;
@@ -118,6 +118,9 @@ function parseStructuredJson(raw: unknown): Record<string, unknown> | null {
 
   let cleaned = raw.trim();
   if (!cleaned) return null;
+
+  // Strip optional <think>...</think> reasoning traces if emitted by reasoning models
+  cleaned = cleaned.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
   // Strip ```json ... ``` or ``` ... ``` fences if present
   const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -523,6 +526,9 @@ async function callGroqOnce(
       { role: 'user', content: userInput },
     ],
   };
+  if (model.includes('gpt-oss')) {
+    payload.reasoning_effort = 'low';
+  }
   if (useJsonFormat) {
     payload.response_format = { type: 'json_object' };
   }
@@ -564,12 +570,19 @@ async function runTier2GroqApi(
     };
   }
 
-  const primaryModel = (env.GROQ_MODEL || '').trim() || DEFAULT_GROQ_MODEL;
+  const configuredModel = (env.GROQ_MODEL || '').trim();
+  const primaryModel = configuredModel || DEFAULT_GROQ_MODEL;
   const strictSystemPrompt = buildStrictJsonSystemPrompt(req.systemInstruction, req.schema);
 
   const attempts: Array<{ model: string; useJsonFormat: boolean }> = [
     { model: primaryModel, useJsonFormat: true },
   ];
+
+  const enqueueModelIfMissing = (candidateModel: string) => {
+    if (!attempts.some((a) => a.model === candidateModel)) {
+      attempts.push({ model: candidateModel, useJsonFormat: true });
+    }
+  };
 
   let lastStatus = 502;
   let lastReason = 'Groq không phản hồi';
@@ -583,18 +596,24 @@ async function runTier2GroqApi(
         lastStatus = res.status;
         lastReason = `Groq(${model}) HTTP ${res.status}: ${res.errText.slice(0, 120)}`;
 
+        // If a custom or legacy model returns 404 (deprecated/not accessible), fall back to active Groq production models
+        if (res.status === 404) {
+          if (model !== DEFAULT_GROQ_MODEL) {
+            enqueueModelIfMissing(DEFAULT_GROQ_MODEL);
+          }
+          if (model !== GROQ_FALLBACK_MODEL) {
+            enqueueModelIfMissing(GROQ_FALLBACK_MODEL);
+          }
+          continue;
+        }
         // If Groq json_object validation tripped (HTTP 400 json_validate_failed), retry same model without response_format
         if (res.status === 400 && useJsonFormat) {
           attempts.push({ model, useJsonFormat: false });
           continue;
         }
-        // If primary 70B hits free-tier TPM/request-size limit (413/429), try fast 8B fallback on Groq
-        if (
-          (res.status === 413 || res.status === 429) &&
-          model !== GROQ_RATE_LIMIT_FALLBACK_MODEL &&
-          !attempts.some((a) => a.model === GROQ_RATE_LIMIT_FALLBACK_MODEL)
-        ) {
-          attempts.push({ model: GROQ_RATE_LIMIT_FALLBACK_MODEL, useJsonFormat: true });
+        // If primary model hits free-tier TPM/request-size limit (413/429), try fast 20B fallback on Groq
+        if ((res.status === 413 || res.status === 429) && model !== GROQ_FALLBACK_MODEL) {
+          enqueueModelIfMissing(GROQ_FALLBACK_MODEL);
           continue;
         }
         continue;
